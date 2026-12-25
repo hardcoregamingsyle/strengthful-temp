@@ -1,0 +1,368 @@
+/**
+ * One entry per detector: a position gate, a 0..1 depth signal and alignment faults.
+ * All thresholds are hand-set heuristics on 2D points, not a trained classifier.
+ */
+import type { Detector, Exercise } from '../types';
+import { angle, belowLine, clamp, dist, fromHorizontal, fromVertical, mid, type P, type Side } from './geometry';
+
+export interface Body {
+  /** The more visible side in side view, the average of both in front view. */
+  s: Side; l: Side; r: Side; nose: P;
+  /** torso, leg (thigh+shin) and arm lengths, slowly tracked maxima */
+  T: number; L: number; A: number;
+}
+
+export interface Fault { msg: string; joints: number[] }
+
+export interface Measure {
+  ok: boolean;
+  /** 0 = rest, 1 = full range */
+  depth: number;
+  /** must change by minTravel during a rep, else it does not count */
+  travel?: number;
+  /** must stay put during a rep */
+  anchor?: P;
+  faults?: Fault[];
+}
+
+export interface Spec {
+  /** parts that must be visible */
+  need: (keyof Side)[];
+  /** short-range message */
+  short: string;
+  minTravel?: number;
+  /** null = no lockout check */
+  lockout?: string | null;
+  minRepMs?: number;
+  measure(b: Body, mem: Record<string, number>): Measure;
+}
+
+const HIPS = [23, 24], SHOULDERS = [11, 12], KNEES = [25, 26], ELBOWS = [13, 14], HEELS = [29, 30], FEET = [27, 28];
+const fault = (cond: boolean, msg: string, joints: number[]): Fault[] => (cond ? [{ msg, joints }] : []);
+const elbow = (s: Side) => angle(s.sh, s.el, s.wr);
+const knee = (s: Side) => angle(s.hip, s.kn, s.an);
+const hipAngle = (s: Side) => angle(s.sh, s.hip, s.kn);
+const upright = (b: Body, max = 35) => b.s.sh.y < b.s.hip.y && fromVertical(b.s.sh, b.s.hip) < max;
+const standing = (b: Body) => upright(b) && (b.s.an.y - b.s.hip.y) / b.L > 0.75;
+
+/** Sag or pike relative to the shoulder-to-feet (or knee) line. */
+function lineFaults(b: Body, end: P): Fault[] {
+  const d = belowLine(b.s.sh, b.s.hip, end) / b.T;
+  return [...fault(d > 0.17, 'Hips are sagging', HIPS), ...fault(d < -0.25, 'Hips too high', HIPS)];
+}
+
+function pushup(ex: Exercise): Spec {
+  const wall = ex.id === 'pushup-wall', knees = ex.id === 'pushup-knee';
+  const maxTilt = ex.id === 'pushup-incline' ? 65 : 38;
+  return {
+    need: ['sh', 'el', 'wr', 'hip', knees ? 'kn' : 'an'], short: 'Go lower', minTravel: wall ? 0.12 : 0.14, lockout: 'Lock your arms out',
+    measure(b) {
+      const { sh, wr, hip } = b.s;
+      const end = knees ? b.s.kn : b.s.an;
+      const depth = (165 - elbow(b.s)) / 75;
+      const faults = lineFaults(b, end);
+      if (wall) {
+        const ok = fromVertical(sh, b.s.an) < 42 && sh.y < hip.y && Math.abs(wr.y - sh.y) < 0.65 * b.T && Math.abs(wr.x - sh.x) > 0.3 * b.T;
+        return { ok, depth, travel: Math.abs(wr.x - sh.x) / b.T, anchor: wr, faults };
+      }
+      const ok = fromHorizontal(sh, end) < maxTilt && fromHorizontal(sh, hip) < maxTilt + 20 && (wr.y - sh.y) / b.T > 0.25;
+      return { ok, depth, travel: (wr.y - sh.y) / b.T, anchor: wr, faults };
+    },
+  };
+}
+
+function pike(ex: Exercise): Spec {
+  const hand = ex.id === 'handstand-pushup';
+  return {
+    need: ['sh', 'el', 'wr', 'hip'], short: 'Go lower', minTravel: 0.14, lockout: 'Lock your arms out',
+    measure(b) {
+      const { sh, wr, hip, an } = b.s;
+      const ok = hip.y < sh.y - 0.25 * b.T && wr.y > sh.y + 0.2 * b.T && (hand || hip.y < an.y - 0.1 * b.T);
+      return { ok, depth: (165 - elbow(b.s)) / 75, travel: (wr.y - sh.y) / b.T, anchor: wr };
+    },
+  };
+}
+
+const dip: Spec = {
+  need: ['sh', 'el', 'wr', 'hip'], short: 'Go lower', minTravel: 0.13, lockout: 'Lock your arms out',
+  measure(b) {
+    const { sh, wr } = b.s;
+    const ok = upright(b, 40) && wr.y - sh.y > 0.35 * b.T && Math.abs(wr.x - sh.x) < b.T;
+    return { ok, depth: (165 - elbow(b.s)) / 70, travel: (wr.y - sh.y) / b.T, anchor: wr };
+  },
+};
+
+/** Shoulder height under the hands, as a share of the longest hang seen. */
+function hangDrop(b: Body, mem: Record<string, number>) {
+  const h = (b.s.sh.y - b.s.wr.y) / b.T;
+  mem.h0 = clamp(Math.max(mem.h0 ?? 0.9, h), 0.9, 1.6);
+  return { h, h0: mem.h0, share: (mem.h0 - h) / mem.h0 };
+}
+
+const pullup: Spec = {
+  need: ['sh', 'wr', 'hip'], short: 'Chin over the bar', minTravel: 0.3, lockout: 'Lock your arms out',
+  measure(b, mem) {
+    const { sh, wr, hip } = b.s;
+    const { share } = hangDrop(b, mem);
+    const ok = wr.y < sh.y + 0.15 * b.T && hip.y > sh.y;
+    const faults = [
+      ...fault(share > 0.55 && b.nose.y > wr.y + 0.05 * b.T, 'Chin over the bar', [0]),
+      ...fault(Math.abs(hip.x - wr.x) > 0.45 * b.T, 'Stop swinging', HIPS),
+    ];
+    return { ok, depth: share / 0.72, travel: hip.y / b.T, anchor: wr, faults };
+  },
+};
+
+function hang(): Spec {
+  return {
+    need: ['sh', 'el', 'wr'], short: 'Pull your shoulders down more', minTravel: 0.1,
+    measure(b, mem) {
+      const { sh, wr, hip } = b.s;
+      const { share } = hangDrop(b, mem);
+      const ok = wr.y < b.nose.y - 0.1 * b.T && hip.y > sh.y;
+      return { ok, depth: share / 0.15, travel: hip.y / b.T, anchor: wr, faults: fault(elbow(b.l) < 140 && elbow(b.r) < 140, 'Keep your arms straight', ELBOWS) };
+    },
+  };
+}
+
+function row(ex: Exercise): Spec {
+  const pack = ex.id === 'row-backpack';
+  return {
+    need: ['sh', 'el', 'wr', 'hip'], short: pack ? 'Pull higher' : 'Pull your chest higher', minTravel: 0.25, lockout: 'Lock your arms out',
+    measure(b) {
+      const { sh, wr, hip, an } = b.s;
+      const depth = (165 - elbow(b.s)) / 75;
+      if (pack) {
+        const ok = sh.y < hip.y && fromVertical(sh, hip) > 25 && wr.y > sh.y;
+        return { ok, depth, travel: (wr.y - sh.y) / b.T, anchor: hip };
+      }
+      const ok = wr.y < sh.y - 0.2 * b.T && fromHorizontal(sh, hip) < 55;
+      return { ok, depth, travel: (sh.y - wr.y) / b.T, anchor: wr, faults: lineFaults(b, an) };
+    },
+  };
+}
+
+function squat(ex: Exercise): Spec {
+  const front = ex.camera?.view === 'front';
+  return {
+    need: ['sh', 'hip', 'kn', 'an'], short: 'Go lower', minTravel: 0.18,
+    measure(b) {
+      const { sh, hip, kn, an, heel, toe } = b.s;
+      const hh = (an.y - hip.y) / b.L;
+      const ok = sh.y < hip.y && fromVertical(sh, hip) < 70 && an.y - kn.y > 0.2 * b.L && hh > 0.15;
+      const depth = (0.95 - hh) / 0.36;
+      const low = depth > 0.5;
+      const faults = [
+        ...fault(fromVertical(sh, hip) > 52, 'Chest up', SHOULDERS),
+        ...fault(!front && (toe.y - heel.y) / b.L > 0.07, 'Keep heels down', HEELS),
+        ...fault(front && ex.id !== 'cossack' && low && Math.abs(b.l.kn.x - b.r.kn.x) < 0.8 * Math.abs(b.l.an.x - b.r.an.x), 'Knees out', KNEES),
+      ];
+      return { ok, depth, travel: hh, anchor: an, faults };
+    },
+  };
+}
+
+const lunge: Spec = {
+  need: ['sh', 'hip', 'kn', 'an'], short: 'Go lower', minTravel: 0.14,
+  measure(b) {
+    const low = Math.max(b.l.an.y, b.r.an.y);
+    const hh = (low - b.s.hip.y) / b.L;
+    return {
+      ok: upright(b, 55) && hh > 0.3,
+      depth: (158 - Math.min(knee(b.l), knee(b.r))) / 62,
+      travel: hh,
+      faults: fault(fromVertical(b.s.sh, b.s.hip) > 30, 'Chest up', SHOULDERS),
+    };
+  },
+};
+
+const hinge: Spec = {
+  need: ['sh', 'hip', 'kn', 'an'], short: 'Push your hips further back', minTravel: 0.35,
+  measure(b) {
+    const { ear, sh, hip, an } = b.s;
+    const depth = (170 - hipAngle(b.s)) / 70;
+    const ok = knee(b.s) > 125 && (an.y - hip.y) / b.L > 0.75 && sh.y < hip.y + 0.35 * b.T;
+    // Back rounding is not visible with 33 points; a dropped head against the torso line is the proxy.
+    const faults = [
+      ...fault(depth > 0.4 && angle(hip, sh, ear) < 140, 'Straighten your back', SHOULDERS),
+      ...fault(knee(b.s) < 140, 'Keep your legs longer', KNEES),
+    ];
+    return { ok, depth, travel: (sh.y - hip.y) / b.T, anchor: an, faults };
+  },
+};
+
+const bridge: Spec = {
+  need: ['sh', 'hip', 'kn', 'an'], short: 'Lift your hips higher', minTravel: 0.18,
+  measure(b) {
+    const { sh, hip, kn, an } = b.s;
+    const ok = fromHorizontal(sh, hip) < 50 && Math.abs(sh.y - an.y) < 0.7 * b.T && kn.y < an.y - 0.25 * b.T && knee(b.s) < 140;
+    return { ok, depth: (hipAngle(b.s) - 125) / 45, travel: (sh.y - hip.y) / b.T, anchor: sh };
+  },
+};
+
+const calf: Spec = {
+  need: ['hip', 'an', 'toe'], short: 'Rise higher', minTravel: 0.1,
+  measure(b, mem) {
+    const r = (b.l.toe.y - b.l.an.y + b.r.toe.y - b.r.an.y + b.l.toe.y - b.l.heel.y + b.r.toe.y - b.r.heel.y) / 4 / b.L;
+    mem.n = (mem.n ?? 0) + 1;
+    mem.r0 ??= r;
+    mem.r0 += (r - mem.r0) * (mem.n < 12 ? 1 / mem.n : r < mem.r0 ? 0.08 : 0.002);
+    const depth = (r - mem.r0) / 0.085;
+    return { ok: standing(b) && knee(b.s) > 150, depth, travel: depth * 0.2 };
+  },
+};
+
+function situp(ex: Exercise): Spec {
+  const range = ex.id === 'crunch' ? 32 : 50;
+  return {
+    need: ['sh', 'hip', 'kn'], short: 'Come up higher', minTravel: 0.22,
+    measure(b) {
+      const { sh, hip, kn, an } = b.s;
+      const ok = kn.y < hip.y - 0.2 * b.T && Math.abs(hip.y - an.y) < 0.8 * b.T && sh.y < hip.y + 0.3 * b.T;
+      return { ok, depth: (130 - hipAngle(b.s)) / range, travel: (hip.y - sh.y) / b.T, anchor: hip };
+    },
+  };
+}
+
+function legraise(ex: Exercise): Spec {
+  const hanging = ex.id === 'hanging-leg-raise', flag = ex.id === 'dragon-flag';
+  return {
+    need: ['sh', 'hip', 'an'], short: flag ? 'Lower further' : 'Lift your legs higher', minTravel: 0.3,
+    measure(b) {
+      const { sh, hip, an, wr } = b.s;
+      if (flag) {
+        const elev = (Math.atan2(sh.y - an.y, Math.abs(an.x - sh.x)) * 180) / Math.PI;
+        return { ok: sh.y > an.y - 0.2 * b.T, depth: (75 - elev) / 55, travel: (sh.y - an.y) / b.L, anchor: sh, faults: fault(angle(sh, hip, an) < 150, 'Keep your body straight', HIPS) };
+      }
+      const ok = hanging ? wr.y < b.nose.y && upright(b, 40) : fromHorizontal(sh, hip) < 35;
+      return { ok, depth: (170 - angle(sh, hip, an)) / 70, travel: (hip.y - an.y) / b.L, anchor: sh, faults: fault(knee(b.s) < 145, 'Keep your legs straight', KNEES) };
+    },
+  };
+}
+
+const plank: Spec = {
+  need: ['sh', 'el', 'hip', 'an'], short: '',
+  measure(b) {
+    const { sh, el, wr, an } = b.s;
+    const ok = fromHorizontal(sh, an) < 30 && Math.max(el.y, wr.y) - sh.y > 0.3 * b.T;
+    return { ok, depth: 0, faults: [...lineFaults(b, an), ...fault(knee(b.s) < 145, 'Straighten your legs', KNEES)] };
+  },
+};
+
+const sideplank: Spec = {
+  need: ['sh', 'hip', 'an'], short: '',
+  measure(b) {
+    const { sh, hip, an } = b.s;
+    const low = Math.max(b.l.wr.y, b.r.wr.y, b.l.el.y, b.r.el.y);
+    const d = belowLine(sh, hip, an) / b.T;
+    const ok = fromHorizontal(sh, an) < 45 && low - sh.y > 0.3 * b.T;
+    return { ok, depth: 0, faults: [...fault(d > 0.18, 'Lift your hips', HIPS), ...fault(d < -0.35, 'Hips too high', HIPS)] };
+  },
+};
+
+const hollow: Spec = {
+  need: ['sh', 'hip', 'an'], short: '',
+  measure(b) {
+    const { sh, hip, an } = b.s;
+    const ok = fromHorizontal(sh, an) < 30 && hip.y - sh.y > -0.1 * b.T && hip.y - an.y > -0.1 * b.T && angle(sh, hip, an) > 120;
+    return { ok, depth: 0, faults: [...fault(hip.y - sh.y < 0.1 * b.T, 'Lift your shoulders', SHOULDERS), ...fault(hip.y - an.y < 0.1 * b.T, 'Lift your heels', HEELS)] };
+  },
+};
+
+const wallsit: Spec = {
+  need: ['sh', 'hip', 'kn', 'an'], short: '',
+  measure(b) {
+    const k = knee(b.s);
+    const ok = upright(b, 30) && k < 135 && b.s.an.y - b.s.kn.y > 0.25 * b.L;
+    return { ok, depth: 0, faults: [...fault(k > 115, 'Go lower', KNEES), ...fault(k < 65, 'Come up a little', KNEES)] };
+  },
+};
+
+function superman(ex: Exercise): Spec {
+  const hold = ex.mode === 'hold';
+  return {
+    need: ['sh', 'hip', 'an'], short: 'Lift higher', minTravel: 0.18,
+    measure(b) {
+      const { sh, hip, an } = b.s;
+      const lift = (hip.y - sh.y + hip.y - an.y) / 2 / b.T;
+      const ok = fromHorizontal(sh, hip) < 40 && fromHorizontal(hip, an) < 35 && knee(b.s) > 135;
+      return { ok, depth: lift / 0.3, travel: lift, anchor: hip, faults: hold ? fault(lift < 0.16, 'Lift higher', [...SHOULDERS, ...FEET]) : [] };
+    },
+  };
+}
+
+const jack: Spec = {
+  need: ['sh', 'wr', 'hip', 'an'], short: 'Arms all the way up, feet wide', minRepMs: 450,
+  measure(b) {
+    const arm = clamp(((b.s.sh.y - b.s.wr.y) / b.T + 0.9) / 1.7);
+    const legs = clamp((Math.abs(b.l.an.x - b.r.an.x) / b.T - 0.5) / 0.6);
+    return { ok: upright(b, 25), depth: (arm + legs) / 2 / 0.92 };
+  },
+};
+
+/** 1 when a knee is up, remembered so alternating reads as continuous work. */
+function alternating(mem: Record<string, number>, lUp: boolean, rUp: boolean): boolean {
+  mem.n = (mem.n ?? 0) + 1;
+  if (lUp && !rUp) mem.l = mem.n;
+  if (rUp && !lUp) mem.r = mem.n;
+  // about 2 s at 30 fps; both knees must have moved recently
+  return mem.l !== undefined && mem.r !== undefined && mem.n - mem.l < 60 && mem.n - mem.r < 60;
+}
+
+const highknee: Spec = {
+  need: ['sh', 'hip', 'kn', 'an'], short: '',
+  measure(b, mem) {
+    const up = (s: Side) => (s.kn.y - s.hip.y) / b.L < 0.33;
+    const moving = alternating(mem, up(b.l), up(b.r));
+    return { ok: upright(b, 30), depth: 0, faults: fault(!moving, 'Lift your knees, one then the other', KNEES) };
+  },
+};
+
+const climber: Spec = {
+  need: ['sh', 'wr', 'hip', 'kn'], short: '',
+  measure(b, mem) {
+    const ok = fromHorizontal(b.s.sh, b.s.hip) < 45 && b.s.wr.y - b.s.sh.y > 0.35 * b.T;
+    const moving = alternating(mem, hipAngle(b.l) < 120, hipAngle(b.r) < 120);
+    return { ok, depth: 0, faults: fault(!moving, 'Drive your knees in', KNEES) };
+  },
+};
+
+const burpee: Spec = {
+  need: ['sh', 'hip', 'an'], short: 'Get all the way down', minTravel: 0.4, minRepMs: 900,
+  measure(b) {
+    const h = (b.s.an.y - b.s.sh.y) / (b.T + b.L);
+    return { ok: true, depth: (0.92 - h) / 0.55, travel: h };
+  },
+};
+
+const wallangel: Spec = {
+  need: ['sh', 'el', 'wr', 'hip'], short: 'Reach higher', minTravel: 0.3,
+  measure(b) {
+    const h = (b.s.sh.y - b.s.wr.y) / b.T;
+    return { ok: upright(b, 25) && h > -0.1 && b.l.el.y < b.l.sh.y + 0.6 * b.T, depth: (h - 0.3) / 0.7, travel: h, anchor: b.s.hip };
+  },
+};
+
+const birddog: Spec = {
+  need: ['sh', 'wr', 'hip', 'an'], short: 'Reach long, arm and leg level',
+  measure(b) {
+    const fromDown = (a: P, c: P) => (Math.atan2(Math.abs(c.x - a.x), c.y - a.y) * 180) / Math.PI;
+    const arm = clamp(Math.max(fromDown(b.l.sh, b.l.wr), fromDown(b.r.sh, b.r.wr)) / 78);
+    const leg = clamp((Math.max(fromDown(b.l.hip, b.l.an), fromDown(b.r.hip, b.r.an)) - 45) / 38);
+    const hip = mid(b.l.hip, b.r.hip);
+    const ok = fromHorizontal(b.s.sh, hip) < 30 && dist(b.s.sh, hip) > 0.5 * b.T;
+    return { ok, depth: (arm + leg) / 2 };
+  },
+};
+
+export function specFor(ex: Exercise): Spec {
+  const d: Detector = ex.camera?.detector ?? 'squat';
+  const table: Record<Detector, () => Spec> = {
+    pushup: () => pushup(ex), pike: () => pike(ex), dip: () => dip, pullup: () => pullup, row: () => row(ex), hang,
+    squat: () => squat(ex), lunge: () => lunge, hinge: () => hinge, bridge: () => bridge, calf: () => calf,
+    situp: () => situp(ex), legraise: () => legraise(ex), plank: () => plank, sideplank: () => sideplank,
+    hollow: () => hollow, wallsit: () => wallsit, superman: () => superman(ex), jack: () => jack,
+    highknee: () => highknee, climber: () => climber, burpee: () => burpee, wallangel: () => wallangel, birddog: () => birddog,
+  };
+  return table[d]();
+}

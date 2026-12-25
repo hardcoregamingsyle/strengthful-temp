@@ -1,0 +1,109 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  # Public Firebase identifiers, set under Settings > Actions > Variables
+  VITE_FIREBASE_CONFIG: ${{ vars.VITE_FIREBASE_CONFIG }}
+  VITE_GOOGLE_WEB_CLIENT_ID: ${{ vars.VITE_GOOGLE_WEB_CLIENT_ID }}
+  VITE_SHARE_URL: ${{ vars.VITE_SHARE_URL }}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [types, engine, vision, motion, game, figure, auth]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - if: matrix.part == 'types'
+        run: npx tsc --noEmit -p .
+      - if: matrix.part != 'types'
+        run: npx vitest run tests/${{ matrix.part }}
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VITE_TEST: '1'
+      VITE_AUTH_EMULATOR: http://127.0.0.1:9099
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - run: npm run wasm && npx vite build
+      - name: Start app and sign-in emulator
+        run: |
+          npx vite preview --port 4173 --strictPort > preview.log 2>&1 &
+          npx --yes firebase-tools@latest emulators:start --only auth --project demo-strengthful > emulator.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:9099 > /dev/null && curl -sf http://127.0.0.1:4173 > /dev/null && break; sleep 2; done
+      - run: npx tsx scripts/e2e.ts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-screens
+          path: |
+            shots
+            *.log
+
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - run: npm run wasm
+      - name: Bundle the pose model so the camera coach works offline
+        run: curl -sfL -o public/models/pose_landmarker_lite.task https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+      - run: npx vite build
+      - run: npx cap sync android
+      - name: Signing key
+        env:
+          KEY: ${{ secrets.ANDROID_KEY_P12 }}
+        run: if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > android/app/app-key.p12; fi
+      - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug --no-daemon -q
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk Strengthful.apk && ls -la Strengthful.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: Strengthful-apk, path: Strengthful.apk }
+
+  phone:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --no-save --no-audit --no-fund --prefix /tmp/tools playwright-core tsx typescript && ln -s /tmp/tools/node_modules node_modules
+      - uses: actions/download-artifact@v4
+        with: { name: Strengthful-apk }
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
+          script: bash scripts/phone-smoke.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: phone-screens, path: phone }

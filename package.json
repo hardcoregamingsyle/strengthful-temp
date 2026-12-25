@@ -1,0 +1,46 @@
+{
+  "name": "strengthful",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "From 0 to MAX. An adaptive, camera-coached strength app built on habit science.",
+  "scripts": {
+    "dev": "npm run wasm && vite",
+    "build": "npm run wasm && tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "wasm": "node scripts/wasm.mjs",
+    "phone": "node scripts/phone-server.mjs",
+    "e2e": "tsx scripts/e2e.ts"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/local-notifications": "^9.0.1",
+    "@capacitor/share": "^9.0.3",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.1",
+    "firebase": "^13.5.1",
+    "@capgo/capacitor-social-login": "^9.0.3",
+    "@capacitor-community/text-to-speech": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

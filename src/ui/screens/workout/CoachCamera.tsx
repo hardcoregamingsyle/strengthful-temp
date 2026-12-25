@@ -1,0 +1,224 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CoachState, Exercise, RepEvent } from '../../../types';
+import { PoseCamera, createCoach, drawSkeleton, setupHint, synthFrames, type PoseStatus } from '../../../vision';
+import { useApp } from '../../../store/store';
+import { Btn, IconBtn, Sleeve } from '../../components/kit';
+import { sfx, setSound, unlockAudio } from '../../fx/sound';
+import { buzz } from '../../fx/haptics';
+import { say, hush, setVoice } from '../../fx/voice';
+import { heat, repFeel, tracker, type SetResult } from './feel';
+import { WK_CSS } from './style';
+
+export interface CoachCameraProps {
+  exercise: Exercise;
+  target: number | null;
+  onDone: (r: SetResult) => void;
+  onCancel: () => void;
+  onRep?: (r: RepEvent) => void;
+  headline?: string;
+  /** a friend's score to beat */
+  ghost?: { name: string; score: number };
+}
+
+const IDLE: CoachState = { phase: 'searching', reps: 0, cleanReps: 0, holdSec: 0, depth: 0, form: 100, cue: null, cueKind: null, badJoints: [] };
+
+export default function CoachCamera({ exercise, target, onDone, onCancel, onRep, headline, ghost }: CoachCameraProps) {
+  const calm = useApp((s) => s.settings.calm);
+  const sound = useApp((s) => s.settings.sound || s.settings.voice);
+  const setSettings = useApp((s) => s.setSettings);
+  const hold = exercise.mode === 'hold';
+
+  const video = useRef<HTMLVideoElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const num = useRef<HTMLDivElement>(null);
+  const cam = useMemo(() => new PoseCamera(), []);
+  const coach = useMemo(() => createCoach(exercise), [exercise]);
+
+  const [status, setStatus] = useState<PoseStatus>(exercise.camera ? 'loading' : 'failed');
+  const [progress, setProgress] = useState(0);
+  const [mirror, setMirror] = useState(true);
+  const [demo, setDemo] = useState(false);
+  const [st, setSt] = useState<CoachState>(IDLE);
+  const [count, setCount] = useState<number | null>(null);
+  const [live, setLive] = useState(false);
+  const [golden, setGolden] = useState(0);
+
+  const ref = useRef({ live: false, counting: false, moved: 0, depth: 0, reps: 0, held: 0, done: false, said: '', hit: false, full: false });
+  const props = useRef({ onDone, onRep, target });
+  props.current = { onDone, onRep, target };
+
+  const finish = () => {
+    const r = ref.current;
+    if (r.done) return;
+    r.done = true;
+    cam.stop();
+    const s = coach.summary();
+    props.current.onDone({ done: s.done, cleanReps: s.cleanReps, form: s.done ? s.form : null, source: 'camera', slowdown: s.slowdown });
+  };
+
+  const go = () => {
+    const r = ref.current;
+    coach.reset(); r.live = true; r.counting = false; r.moved = performance.now(); r.reps = 0; r.held = 0;
+    setCount(null); setLive(true); sfx('go'); buzz('heavy'); say('Go', { force: true });
+  };
+  const countIn = () => { const r = ref.current; if (r.live || r.counting) return; unlockAudio(); r.counting = true; setCount(3); };
+
+  useEffect(() => {
+    if (count === null) return;
+    if (count === 0) { go(); return; }
+    sfx('count'); say(String(count), { force: true });
+    const t = setTimeout(() => setCount(count - 1), 900);
+    return () => clearTimeout(t);
+  }, [count]);
+
+  useEffect(() => {
+    coach.onRep((e) => {
+      const r = ref.current;
+      if (!r.live) return;
+      r.moved = performance.now();
+      const before = tracker.golden;
+      repFeel({ n: e.index, target: props.current.target, quality: e.quality, clean: e.clean, fix: e.faults[0], el: num.current });
+      if (tracker.golden > before) setGolden(e.index);
+      props.current.onRep?.(e);
+    });
+  }, [coach]);
+
+  // live camera
+  useEffect(() => {
+    if (demo || !exercise.camera) return;
+    ref.current.done = false;
+    void cam.start(video.current!, (frame) => {
+      const r = ref.current;
+      if (r.done) return;
+      const s = coach.update(frame);
+      const c = canvas.current;
+      if (c) {
+        if (c.width !== c.clientWidth || c.height !== c.clientHeight) { c.width = c.clientWidth; c.height = c.clientHeight; }
+        drawSkeleton(c.getContext('2d')!, frame, s, { width: c.width, height: c.height, mirror: cam.facing === 'user', cover: true });
+      }
+      const now = performance.now(), t = props.current.target;
+      if (!r.live) {
+        if (!r.counting && (s.phase === 'ready' || s.phase === 'holding')) countIn();
+      } else {
+        if (Math.abs(s.depth - r.depth) > 0.08) { r.depth = s.depth; r.moved = now; }
+        if (s.phase === 'holding') r.moved = now;
+        const sec = Math.floor(s.holdSec);
+        if (hold && sec > r.held) {
+          r.held = sec; sfx('tick');
+          if (t && t - sec > 0 && t - sec <= 3) say(['Almost', 'Stay tight', 'Hold on'][t - sec - 1]!, { force: true });
+          else if (sec % 5 === 0) say(String(sec), { force: true });
+        }
+        const done = hold ? sec : s.reps;
+        if (t && done >= t && !r.hit) { r.hit = true; sfx('set'); buzz('success'); say(hold ? 'Target. Hold longer if you can' : 'Target hit. Two more?', { force: true }); }
+        const full = !hold && s.depth > 0.9;
+        if (full && !r.full) sfx('tick');
+        r.full = full;
+        if (done > 0 && now - r.moved > (r.hit ? 4000 : 6000)) finish();
+      }
+      if (s.cue && s.cue !== r.said && s.cueKind !== 'good') say(s.cue);
+      r.said = s.cue ?? r.said;
+      setSt(s);
+    }, (s, _d, p) => { setStatus(s); if (p !== undefined) setProgress(p); setMirror(cam.facing === 'user'); });
+    return () => cam.stop();
+  }, [cam, coach, demo]);
+
+  // demo: synthetic skeleton through the same coach, never recorded
+  useEffect(() => {
+    if (!demo || !exercise.camera) return;
+    const frames = synthFrames(exercise.camera.detector, { reps: 6, seconds: 12, variant: exercise.id });
+    const own = createCoach(exercise);
+    let raf = 0, i = 0, start = performance.now();
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      const t0 = frames[0]!.t;
+      let f = null, state = IDLE;
+      while (i < frames.length && frames[i]!.t - t0 <= now - start) { f = frames[i++]!; state = own.update(f); setSt(state); }
+      const c = canvas.current;
+      if (f && c) {
+        const h = Math.round(640 / f.aspect);
+        if (c.width !== 640 || c.height !== h) { c.width = 640; c.height = h; }
+        drawSkeleton(c.getContext('2d')!, f, state, { width: 640, height: h, mirror: false });
+      }
+      if (i >= frames.length) { i = 0; start = now + 600; own.reset(); }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [demo]);
+
+  useEffect(() => () => { hush(); }, []);
+
+  const value = hold ? Math.floor(st.holdSec) : st.reps;
+  const shown = live || demo ? value : 0;
+  const hit = !!target && live && value >= target;
+  const blocked = !demo && (status === 'denied' || status === 'nocamera' || status === 'failed');
+  const loading = !demo && (status === 'loading' || status === 'model');
+  const toggleSound = () => { setSound(!sound); setVoice(!sound); setSettings({ sound: !sound, voice: !sound }); };
+
+  return (
+    <div className="wk-full" role="group" aria-label={`Camera coach, ${exercise.name}`}>
+      <style>{WK_CSS}</style>
+      {!demo && <video ref={video} className="wk-layer" playsInline muted style={{ objectFit: 'cover', transform: mirror ? 'scaleX(-1)' : undefined, opacity: blocked ? 0 : 1 }} />}
+      <canvas ref={canvas} className="wk-layer" aria-hidden style={demo ? { objectFit: 'contain' } : undefined} />
+
+      <div className="wk-pad" style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <div className="row wk-shade" style={{ padding: '6px 6px 6px 14px' }}>
+          <div className="grow">
+            <div className="h3">{exercise.name}</div>
+            <div className="small dim">{demo ? 'Demo, nothing is recorded' : headline ?? (target ? `Target ${target}${hold ? ' seconds' : ' reps'}` : 'Do as many good ones as you can')}</div>
+          </div>
+          <IconBtn icon={sound ? 'sound' : 'mute'} label={sound ? 'Mute' : 'Unmute'} onClick={toggleSound} />
+          {!demo && !blocked && <IconBtn icon="flip" label="Flip camera" onClick={() => void cam.flip()} />}
+          <IconBtn icon="x" label="Leave camera" onClick={() => { cam.stop(); onCancel(); }} />
+        </div>
+
+        {blocked ? (
+          <div className="stack" style={{ flex: 1, justifyContent: 'flex-end' }}>
+            <h2 className="cast h1">{status === 'denied' ? 'Camera is off' : status === 'nocamera' ? 'No camera here' : 'The coach could not start'}</h2>
+            <p className="dim">{status === 'denied' ? 'To let the coach see you, allow the camera in your settings. You can also count your own reps.'
+              : status === 'nocamera' ? 'That is fine. Count your own reps and the session works the same.' : 'Check your connection and try again, or count your own reps.'}</p>
+            <Btn size="lg" block onClick={onCancel}>Count myself</Btn>
+            {exercise.camera && <Btn kind="soft" block icon="play" onClick={() => { setSt(IDLE); setDemo(true); }}>Watch the coach work</Btn>}
+          </div>
+        ) : (
+          <>
+            {!hold && !loading && (
+              <div className={`wk-meter ${st.depth > 0.9 ? 'hit' : ''}`} role="meter" aria-label="Depth" aria-valuenow={Math.round(st.depth * 100)} aria-valuemin={0} aria-valuemax={100}>
+                <i style={{ height: `${st.depth * 100}%` }} />
+              </div>
+            )}
+            {!loading && (
+              <div style={{ marginTop: 8 }}>
+                <div ref={num} key={shown} className="cast num wk-giant bump" style={{ color: golden && golden === shown ? 'var(--yellow)' : hit ? 'var(--tier)' : 'var(--chalk)', width: 'fit-content' }}>{shown}</div>
+                {golden > 0 && golden === shown && <div className="cast h2 pop" style={{ color: 'var(--yellow)' }}>Golden rep</div>}
+                {!calm && live && tracker.combo >= 2 && <div className="cast h2" style={{ color: heat(tracker.combo), textShadow: '0 2px 8px #000' }}>{tracker.combo} in a row</div>}
+                {ghost && <div className="h3" style={{ textShadow: '0 2px 8px #000' }}>{shown > ghost.score ? `You passed ${ghost.name}` : `${ghost.name} did ${ghost.score}`}</div>}
+              </div>
+            )}
+            {count !== null && count > 0 && <div key={count} className="cast pop center" style={{ position: 'absolute', left: 0, right: 0, top: '36%', fontSize: 200, color: 'var(--tier)', textShadow: '0 6px 30px #000' }}>{count}</div>}
+
+            <div className="stack" style={{ marginTop: 'auto' }}>
+              {loading ? (
+                <div className="wk-shade stack" style={{ padding: 16 }} role="status">
+                  <div className="cast h2">{status === 'loading' ? 'Opening the camera' : 'Getting your coach ready'}</div>
+                  <Sleeve value={status === 'model' ? progress : 0.05} label="Coach model loading" />
+                  <div className="small dim">{status === 'model' ? `${Math.round(progress * 100)} percent. ` : ''}Video never leaves this phone.</div>
+                </div>
+              ) : (
+                <div className="wk-shade" style={{ padding: 16 }} aria-live="polite">
+                  <div className="cast h2" style={{ color: st.cueKind === 'fix' ? 'var(--yellow)' : 'var(--chalk)' }}>
+                    {st.cue ?? (hit ? (hold ? 'Target. Keep holding' : 'Target hit. 2 more?') : live ? exercise.cues[1] : 'Get into position')}
+                  </div>
+                  {!live && !demo && <div className="small dim" style={{ marginTop: 6 }}>{setupHint(exercise)} Video never leaves this phone.</div>}
+                  {(live || demo) && <div className="row small" style={{ marginTop: 10 }}><span>Form</span><div className="grow"><Sleeve thin value={st.form / 100} color={st.form >= 70 ? 'var(--green)' : 'var(--yellow)'} label="Form score" /></div><span className="num">{Math.round(st.form)}</span></div>}
+                </div>
+              )}
+              {demo ? <Btn size="lg" block onClick={onCancel}>Count myself</Btn>
+                : live ? <Btn size="lg" block onClick={finish}>{hit ? 'Bank it' : 'Done'}</Btn>
+                : !loading && count === null && <Btn size="lg" block onClick={countIn}>Start now</Btn>}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
