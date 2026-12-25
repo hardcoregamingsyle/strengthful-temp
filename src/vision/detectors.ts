@@ -220,15 +220,12 @@ const bridge: Spec = {
 const calf: Spec = {
   need: ['hip', 'an', 'toe'], short: 'Rise higher', minTravel: 0.1,
   measure(b, mem) {
-    const raw = (b.l.toe.y - b.l.an.y + b.r.toe.y - b.r.an.y + b.l.toe.y - b.l.heel.y + b.r.toe.y - b.r.heel.y) / 4 / b.L;
-    // heels move little, so smooth out camera shake before judging
-    const r = (mem.s = mem.s === undefined ? raw : mem.s + (raw - mem.s) * 0.3);
+    const r = (b.l.toe.y - b.l.an.y + b.r.toe.y - b.r.an.y + b.l.toe.y - b.l.heel.y + b.r.toe.y - b.r.heel.y) / 4 / b.L;
     mem.n = (mem.n ?? 0) + 1;
     mem.r0 ??= r;
-    // the resting heel height follows downwards quickly, upwards slowly, and never while clearly on the toes
-    mem.r0 += (r - mem.r0) * (mem.n < 12 ? 1 / mem.n : r < mem.r0 ? 0.08 : r - mem.r0 < 0.02 ? 0.004 : 0);
-    const depth = (r - mem.r0 - 0.008) / 0.077;
-    return { ok: standing(b) && knee(b.s) > 150, depth, travel: ((r - mem.r0) / 0.085) * 0.2 };
+    mem.r0 += (r - mem.r0) * (mem.n < 12 ? 1 / mem.n : r < mem.r0 ? 0.08 : 0.002);
+    const depth = (r - mem.r0) / 0.085;
+    return { ok: standing(b) && knee(b.s) > 150, depth, travel: depth * 0.2 };
   },
 };
 

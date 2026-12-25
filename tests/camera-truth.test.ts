@@ -142,6 +142,24 @@ describe('counting mistakes that must stay fixed', () => {
     expect(r.done).toBe(15);
     if (h > 0.07) expect(r.cleanReps).toBe(15);
   });
+  it('quick small calf raises count', () => {
+    const rise = track(0, [[1500, 0], ...Array.from({ length: 10 }, () => [[350, 0.05], [350, 0]] as [number, number][]).flat(), [1500, 0]]);
+    expect(watch('calf-raise', rise.total, (ms) => tiptoe(rise.at(ms))).done).toBe(10);
+  });
+  it('six reverse lunges count six, even though a foot is in the air on the way', () => {
+    // each row: milliseconds, hip forward, hip height, stepping ankle forward, stepping ankle height
+    const rep = [[400, -0.11, 0.87, -0.37, 0.22], [300, -0.26, 0.8, -0.75, 0.14], [700, -0.34, 0.7, -0.75, 0.14], [200, -0.34, 0.7, -0.75, 0.14], [700, -0.26, 0.8, -0.75, 0.14], [400, -0.07, 0.89, -0.37, 0.22], [300, 0, 0.92, 0.02, 0.08], [500, 0, 0.92, 0.02, 0.08]];
+    const stand = [1500, 0, 0.92, 0.02, 0.08], rows = [stand, ...Array.from({ length: 6 }, () => rep).flat(), stand];
+    const at = [1, 2, 3, 4].map((c) => track(stand[c]!, rows.map((r) => [r[0]!, r[c]!] as [number, number])));
+    const pose = (ms: number) => {
+      const [hx, hy, ax, ay] = at.map((t) => t.at(ms)) as [number, number, number, number], hip: P = [hx, hy], sh: P = [hx + 0.03, hy + 0.5];
+      const leg = (an: P): Limbs => ({ sh, el: [sh[0], sh[1] - 0.3], wr: [sh[0] + 0.01, sh[1] - 0.56], hip, kn: joint(hip, an, 0.43, 0.42, 1), an, heel: [an[0] - 0.05, an[1] - 0.05], toe: [an[0] + 0.15, an[1] - 0.06] });
+      // a real camera has perspective: phone 0.9 m up, 2.7 m away, so the near side looks bigger and its foot lower
+      const seen = (l: Limbs, z: number) => Object.fromEntries(Object.entries(l).map(([k, [x, y]]) => [k, [(x * 2.7) / (2.7 - z), 0.9 + ((y - 0.9) * 2.7) / (2.7 - z)]])) as unknown as Limbs;
+      return figure(seen(leg([ax, ay]), 0.11), seen(leg([-0.02, 0.08]), -0.11));
+    };
+    expect(watch('lunge', at[0]!.total, pose).done).toBe(6);
+  });
   it('hopping up into a hang is not a negative pull-up', () => {
     // front view, bar at 2.4 m: stand, raise the hands half way, jump to a dead hang, stay, step down
     const body = track(0.91, [[2000, 0.91], [600, 0.91], [500, 1.35], [3000, 1.35], [500, 0.91], [2900, 0.91]]);

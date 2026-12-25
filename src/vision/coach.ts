@@ -180,7 +180,8 @@ export function createCoach(ex: Exercise): FormCoach {
     if (d < 0.2 && !rep.lowAt) rep.lowAt = t;
     const back = (rep.low < 0.2 && (d < 0.07 || d > rep.low + 0.1 || t - rep.lowAt > 350)) || (rep.low < home && d > rep.low + 0.18)
       || (home < 0.45 && rep.low < home && !!rep.backAt && t - rep.backAt > 1000);
-    if (back) {
+    // a lunge is over only when the hips are half way up again: stepping back lifts a foot and fools the knees
+    if (back && (det !== 'lunge' || travel > (rep.min + rep.max) / 2)) {
       const r = rep;
       rep = null; topT = t; topTravel = travel; topAnchor = m.anchor ?? null; phase = 'ready';
       finish(t, r, travel);
