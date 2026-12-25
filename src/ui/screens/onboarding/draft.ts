@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { Assessment, Equipment, Goal, Profile, SoreSpot } from '../../../types';
+import type { Assessment, Equipment, Gender, Goal, Profile, SoreSpot } from '../../../types';
+import { localUnits, type LengthUnit, type MassUnit } from './units';
 
 /** Answers so far. A test value of undefined = not answered yet, null = "not sure". */
 export interface Draft {
@@ -7,6 +8,12 @@ export interface Draft {
   name: string;
   age: number;
   guardian: boolean;
+  gender: Gender | null;
+  /** metric whatever the ruler showed; null = not answered (weight: or skipped) */
+  heightCm: number | null;
+  weightKg: number | null;
+  heightUnit: LengthUnit;
+  weightUnit: MassUnit;
   goals: Goal[];
   equipment: Equipment[];
   sore: SoreSpot[];
@@ -30,7 +37,7 @@ export interface Draft {
 
 const KEY = 'strengthful-onboarding';
 const EMPTY: Draft = {
-  step: 'welcome', name: '', age: 16, guardian: false, goals: [], equipment: ['wall'], sore: [], noPain: false,
+  step: 'welcome', name: '', age: 16, guardian: false, gender: null, heightCm: null, weightKg: null, ...localUnits(typeof navigator === 'undefined' ? '' : navigator.language), goals: [], equipment: ['wall'], sore: [], noPain: false,
   pushupKind: null, experience: null, jogMin: 5, minutes: 15, days: 5, anchor: '', ownAnchor: '', hour: 18, whys: [], whyText: '',
 };
 
@@ -49,7 +56,7 @@ export const clearDraft = () => { try { sessionStorage.removeItem(KEY); } catch 
 
 export function toProfile(d: Draft, now: number): Profile {
   return {
-    name: d.name.trim(), age: d.age, heightCm: null, weightKg: null, goals: d.goals, equipment: d.equipment, sore: d.sore,
+    name: d.name.trim(), age: d.age, gender: d.gender ?? 'unsaid', heightCm: d.heightCm, weightKg: d.weightKg, goals: d.goals, equipment: d.equipment, sore: d.sore,
     minutes: d.minutes, daysPerWeek: d.days, anchor: d.ownAnchor.trim() || d.anchor || 'get home', remindHour: d.hour,
     reason: [...d.whys, d.whyText.trim()].filter(Boolean).join('. '), createdAt: now,
   };

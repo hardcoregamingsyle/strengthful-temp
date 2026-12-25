@@ -6,9 +6,11 @@ import { Behind, Mega, Pad, useShot, type Shot } from '../../stage';
  * One question. The statue gets exactly the room between the progress bar and the words, whatever the phone,
  * so nothing ever prints over it. `big` stands behind the statue in giant type.
  */
-export function Frame({ done, total, back, title, sub, footer, children, scene, big, tight, onTap }: {
+export function Frame({ done, total, back, title, sub, footer, children, scene, big, tight, onTap, label = 'Setup progress', head }: {
   done: number; total: number; back?: () => void; title?: ReactNode; sub?: ReactNode; footer?: ReactNode; children?: ReactNode;
-  scene?: Shot; big?: string | number; tight?: boolean; onTap?: () => void;
+  scene?: Shot; big?: string | number; tight?: boolean; onTap?: () => void; label?: string;
+  /** a heading in place of the progress bar, for screens past the last question */
+  head?: ReactNode;
 }) {
   const gap = useRef<HTMLDivElement>(null), [room, setRoom] = useState<[number, number]>([0.08, 0.5]);
   useLayoutEffect(() => {
@@ -24,7 +26,7 @@ export function Frame({ done, total, back, title, sub, footer, children, scene, 
       <style>{CSS}</style>
       <header className="row" style={{ minHeight: 48, gap: 6 }}>
         {back ? <IconBtn icon="back" label="Back" onClick={back} style={{ marginLeft: -14 }} /> : null}
-        <span className="grow"><Sleeve thin value={done / total} label="Setup progress" /></span>
+        <span className="grow">{head ?? <Sleeve thin value={done / total} label={label} />}</span>
       </header>
       {big !== undefined && big !== '' && fits && <Behind><Mega top={room[0] + 0.012} h={tall * 0.86}>{big}</Mega></Behind>}
       <div ref={gap} className={`ob-gap ${tight ? 'tight' : ''}`}><Pad onTap={onTap} /></div>
@@ -49,7 +51,7 @@ const CSS = `
 .ob-chips { display: flex; flex-wrap: wrap; gap: 9px; }
 .ob-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ob-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-.ob-grid .choice { padding-inline: 20px; min-height: 58px; }
+.ob-grid .choice { padding-inline: 14px; min-height: 58px; text-align: center; text-wrap: balance; }
 .ob-grid .choice .h3 { font-size: 17px; }
 .ob .chip { white-space: normal; }
 .ob .btn { white-space: normal; padding-inline: 18px; }

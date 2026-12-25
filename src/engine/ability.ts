@@ -37,10 +37,13 @@ export function abilityNow(brain: BrainState, pattern: Pattern, now: number): nu
   return a.mean * (1 - Math.min(0.25, idle * 0.004));
 }
 
+/** Fatigue stamped more than a day ahead means the phone's date was wrong then: it must not stick forever. */
+export const clockWasWrong = (brain: BrainState, now: number): boolean => brain.fatigueT - now > DAY;
+
 export function fatigueNow(brain: BrainState, now: number): Record<Muscle, number> {
-  const h = Math.max(0, (now - brain.fatigueT) / HOUR);
+  const h = clockWasWrong(brain, now) ? Infinity : Math.max(0, (now - brain.fatigueT) / HOUR);
   const out = {} as Record<Muscle, number>;
-  for (const m of MUSCLES) out[m] = clamp((brain.fatigue[m] ?? 0) * Math.pow(0.5, h / halfLifeH(m)), 0, 100);
+  for (const m of MUSCLES) out[m] = clamp((brain.fatigue[m] || 0) * Math.pow(0.5, h / halfLifeH(m)), 0, 100);
   return out;
 }
 

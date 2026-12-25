@@ -13,6 +13,7 @@ import { buzz } from '../fx/haptics';
 import Achievements from './you/Achievements';
 import SettingsBlock from './you/Settings';
 import DataZone from './you/DataZone';
+import { clearAssess } from './onboarding/assessSave';
 
 const CSS = `
 .yu-chips{display:flex;flex-wrap:wrap;gap:8px}
@@ -59,6 +60,7 @@ export default function You() {
         {profile.reason.trim() && <figure style={{ margin: 0 }}><figcaption className="small">You started because</figcaption><blockquote className="cast" style={{ margin: '6px 0 0', fontSize: 44, overflowWrap: 'anywhere' }}>{profile.reason.trim()}</blockquote></figure>}
         <Achievements />
         <nav aria-label="More" className="lines">
+          <Link title="Muscle check" detail="Do the getting to know you moves again" onClick={() => { clearAssess(); useApp.setState({ assessed: false }); }} />
           <Link title="Shop" detail={`${g.chalk.toLocaleString()} chalk to spend`} onClick={() => go({ name: 'shop' })} />
           <Link title="Dare a friend" detail={incoming ? 'A dare is waiting for you' : 'Send your best set as a challenge'} onClick={() => go({ name: 'dare' })} />
           <Link title="Hooked, on purpose" detail="Every trick this app uses, and the research" onClick={() => go({ name: 'science' })} />

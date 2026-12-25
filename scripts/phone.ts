@@ -1,4 +1,4 @@
-/** Drives the installed Android app through its WebView: plugins, background motion recording, camera. */
+/** Drives the installed Android app through its WebView: plugins, the automatic motion recorder, camera. */
 import { execSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { _android } from 'playwright-core';
@@ -16,20 +16,58 @@ out.text = (await page.evaluate(() => document.body.innerText)).slice(0, 200);
 out.secure = await page.evaluate(() => isSecureContext);
 out.plugins = await page.evaluate(() => Object.keys((window as any).Capacitor.Plugins));
 
-// Background recorder: start, turn the screen off, keep "walking", then read what was recorded.
-await page.evaluate(() => (window as any).Capacitor.nativePromise('MotionRecorder', 'start', { gps: false }));
+// Automatic recorder: it records, sleeps when told the phone is still, and wakes to record with the screen off.
+// An emulator never reports significant motion, so `debug` (test builds only) stands in for it.
+const recorder = (method: string, options: object = {}) => page.evaluate(([m, o]) => (window as any).Capacitor.nativePromise('MotionRecorder', m, o), [method, options] as const);
+/** Reads everything stored from a place on: how many samples, over how long, and where to read next. */
+async function readFrom(at: { seq: number; off: number }) {
+  let n = 0, from = Infinity, to = -Infinity;
+  for (;;) {
+    const d = await recorder('drain', at);
+    const bytes = Buffer.from(d.data, 'base64');
+    for (let i = 0; i + 20 <= bytes.length; i += 20, n++) {
+      const t = bytes.readDoubleLE(i);
+      from = Math.min(from, t);
+      to = Math.max(to, t);
+    }
+    at = { seq: d.seq, off: d.off };
+    if (!d.more) return { at, n, seconds: (to - from) / 1000 };
+  }
+}
+await recorder('start');
+await wait(7000);
+const on = await readFrom({ seq: 0, off: 0 });
+out.samplesWithScreenOn = on.n;
+// the sensor is read twice as fast as that and averaged: no more than 50 a second may be stored
+out.storedPerSecond = Math.round(on.n / Math.max(1, on.seconds));
+
+await recorder('debug', { action: 'sleep' });
 await wait(2500);
-await page.evaluate(() => (window as any).Capacitor.nativePromise('MotionRecorder', 'drain', {}));
+const settled = await readFrom(on.at);
+await wait(3000);
+const asleep = await readFrom(settled.at);
+out.samplesWhileAsleep = asleep.n;
+out.samplingWhileAsleep = (await recorder('status')).sampling;
+
+await recorder('debug', { action: 'stay' });
 sh('adb shell input keyevent KEYCODE_SLEEP');
-await wait(8000);
+await wait(12000);
 sh('adb shell input keyevent KEYCODE_WAKEUP');
 sh('adb shell wm dismiss-keyguard');
 await wait(1500);
-const r = await page.evaluate(() => (window as any).Capacitor.nativePromise('MotionRecorder', 'drain', {}));
-out.samplesWithScreenOff = Math.floor(Buffer.from(r.data, 'base64').length / 20);
-out.recorderRunning = r.running;
+const first = await readFrom(asleep.at); // also asks the sensor for what it is still holding
+await wait(1500);
+const rest = await readFrom(first.at);
+out.samplesWithScreenOff = first.n + rest.n;
+const status = await recorder('status');
+out.recorderRunning = status.running;
 out.notification = /com\.strengthful\.app/.test(sh('adb shell dumpsys notification --noredact | grep -A2 "pkg=com.strengthful.app" || true'));
-await page.evaluate(() => (window as any).Capacitor.nativePromise('MotionRecorder', 'stop', {}));
+
+// Files already dealt with can be thrown away, and switching off deletes the rest.
+await recorder('ack', { seq: rest.at.seq });
+await recorder('stop', { wipe: true });
+await wait(1500);
+out.afterStop = { running: (await recorder('status')).running, samples: (await readFrom({ seq: 0, off: 0 })).n };
 
 // Camera opens inside the app shell.
 out.camera = await page.evaluate(async () => { try { const s = await navigator.mediaDevices.getUserMedia({ video: true }); const t = s.getVideoTracks()[0]; const l = t.label || 'camera'; t.stop(); return l; } catch (e) { return 'failed: ' + (e as Error).message; } });
@@ -37,5 +75,6 @@ sh('adb exec-out screencap -p > phone/2-after.png');
 writeFileSync('phone/result.json', JSON.stringify(out, null, 2));
 console.log(JSON.stringify(out, null, 2));
 await device.close();
-const ok = out.secure === true && (out.samplesWithScreenOff as number) > 200 && !String(out.camera).startsWith('failed');
+const ok = out.secure === true && (out.samplesWithScreenOn as number) > 100 && (out.storedPerSecond as number) <= 55 && (out.samplesWhileAsleep as number) < 50 && out.samplingWhileAsleep === false
+  && (out.samplesWithScreenOff as number) > 300 && out.recorderRunning === true && (out.afterStop as { samples: number }).samples === 0 && !String(out.camera).startsWith('failed');
 if (!ok) { console.error('phone check failed'); process.exit(1); }

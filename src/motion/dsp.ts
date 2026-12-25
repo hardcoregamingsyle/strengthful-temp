@@ -2,9 +2,22 @@ export const FS = 50;
 export const WIN = 256;
 export const HOP = 50;
 
+const turns = new Map<number, [Float64Array, Float64Array]>();
+/** cos and sin of the n / 2 angles an FFT of length n needs, worked out once. */
+function twiddles(n: number): [Float64Array, Float64Array] {
+  let t = turns.get(n);
+  if (!t) {
+    t = [new Float64Array(n / 2), new Float64Array(n / 2)];
+    for (let k = 0; k < n / 2; k++) { t[0][k] = Math.cos((-2 * Math.PI * k) / n); t[1][k] = Math.sin((-2 * Math.PI * k) / n); }
+    turns.set(n, t);
+  }
+  return t;
+}
+
 /** In-place radix-2 FFT. Length must be a power of two. */
 export function fft(re: Float64Array, im: Float64Array): void {
   const n = re.length;
+  const [cos, sin] = twiddles(n);
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
     for (; j & bit; bit >>= 1) j ^= bit;
@@ -15,10 +28,10 @@ export function fft(re: Float64Array, im: Float64Array): void {
     }
   }
   for (let len = 2; len <= n; len <<= 1) {
-    const ang = (-2 * Math.PI) / len;
+    const step = n / len;
     for (let i = 0; i < n; i += len) {
       for (let k = 0; k < len >> 1; k++) {
-        const c = Math.cos(ang * k), s = Math.sin(ang * k);
+        const c = cos[k * step], s = sin[k * step];
         const a = i + k, b = a + (len >> 1);
         const tr = re[b] * c - im[b] * s, ti = re[b] * s + im[b] * c;
         re[b] = re[a] - tr; im[b] = im[a] - ti;

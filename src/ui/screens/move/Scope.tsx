@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
-import type { Outing } from './session';
 
 const SPAN = 80;
 
 /** The body's rhythm, drawn like an oscilloscope. The canvas takes its colour from CSS `color`. */
-export function Scope({ o, color }: { o: Outing; color: string }) {
+export interface Trace { wave: number[]; waveAt: number; waveNew: number }
+
+export function Scope({ o, color }: { o: Trace; color: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const data = useRef(o); data.current = o;
   useEffect(() => {
@@ -17,11 +18,11 @@ export function Scope({ o, color }: { o: Outing; color: string }) {
       if (c.width !== Math.round(W * d)) { c.width = Math.round(W * d); c.height = Math.round(H * d); }
       g.setTransform(d, 0, 0, d, 0, 0);
       g.clearRect(0, 0, W, H);
-      const { wave, waveAt, waveNew, paused } = data.current;
+      const { wave, waveAt, waveNew } = data.current;
       const col = getComputedStyle(c).color;
       // slide the new samples in over the 200 ms until the next ones arrive
       const extra = Math.min(waveNew, Math.max(0, wave.length - SPAN));
-      const k = calm || paused ? 1 : Math.min(1, (now - waveAt) / 200);
+      const k = calm ? 1 : Math.min(1, (now - waveAt) / 200);
       const from = wave.length - SPAN - extra * (1 - k);
       let peak = 2.5;
       for (const v of wave) peak = Math.max(peak, Math.abs(v));

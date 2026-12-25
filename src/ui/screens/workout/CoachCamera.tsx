@@ -5,8 +5,9 @@ import { useApp } from '../../../store/store';
 import { Btn, IconBtn, Sleeve } from '../../components/kit';
 import { sfx, setSound, unlockAudio } from '../../fx/sound';
 import { buzz } from '../../fx/haptics';
-import { say, hush, setVoice } from '../../fx/voice';
-import { repFeel, tracker, type SetResult } from './feel';
+import { hush, setVoice } from '../../fx/voice';
+import { cueLine, holdLine, startLine } from '../../fx/lines';
+import { coachSay, repFeel, tracker, type SetResult } from './feel';
 import { WK_CSS } from './style';
 import { useShot } from '../../stage';
 
@@ -19,11 +20,15 @@ export interface CoachCameraProps {
   headline?: string;
   /** a friend's score to beat */
   ghost?: { name: string; score: number };
+  /** one instruction for this set, spoken as it starts */
+  tip?: string;
+  /** "Count myself": falls back to onCancel */
+  onTap?: (blocked: boolean) => void;
 }
 
 const IDLE: CoachState = { phase: 'searching', reps: 0, cleanReps: 0, holdSec: 0, depth: 0, form: 100, cue: null, cueKind: null, badJoints: [] };
 
-export default function CoachCamera({ exercise, target, onDone, onCancel, onRep, headline, ghost }: CoachCameraProps) {
+export default function CoachCamera({ exercise, target, onDone, onCancel, onRep, headline, ghost, tip, onTap }: CoachCameraProps) {
   const calm = useApp((s) => s.settings.calm);
   const sound = useApp((s) => s.settings.sound || s.settings.voice);
   const setSettings = useApp((s) => s.setSettings);
@@ -33,7 +38,7 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
   const canvas = useRef<HTMLCanvasElement>(null);
   const num = useRef<HTMLDivElement>(null);
   const cam = useMemo(() => new PoseCamera(), []);
-  const coach = useMemo(() => createCoach(exercise), [exercise]);
+  const coach = useMemo(() => createCoach(exercise, target), [exercise]);
 
   const [status, setStatus] = useState<PoseStatus>(exercise.camera ? 'loading' : 'failed');
   const [progress, setProgress] = useState(0);
@@ -46,7 +51,7 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
   const [live, setLive] = useState(false);
   const [golden, setGolden] = useState(0);
 
-  const ref = useRef({ live: false, counting: false, moved: 0, depth: 0, reps: 0, held: 0, done: false, said: '', hit: false, full: false });
+  const ref = useRef({ live: false, counting: false, held: 0, done: false, over: false, said: null as string | null, repped: false, hit: false, full: false });
   const props = useRef({ onDone, onRep, target });
   props.current = { onDone, onRep, target };
 
@@ -56,20 +61,23 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
     r.done = true;
     cam.stop();
     const s = coach.summary();
-    props.current.onDone({ done: s.done, cleanReps: s.cleanReps, form: s.done ? s.form : null, source: 'camera', slowdown: s.slowdown });
+    props.current.onDone({ done: s.done, cleanReps: s.cleanReps, form: s.done ? s.form : null, source: 'camera', slowdown: s.slowdown, fix: s.topFix, over: r.over });
   };
+  const leave = (blocked?: boolean) => { cam.stop(); if (blocked === undefined || !onTap) onCancel(); else onTap(blocked); };
 
   const go = () => {
     const r = ref.current;
-    coach.reset(); r.live = true; r.counting = false; r.moved = performance.now(); r.reps = 0; r.held = 0;
-    setCount(null); setLive(true); sfx('go'); buzz('heavy'); say('Go', { force: true });
+    coach.reset(); r.live = true; r.counting = false; r.held = 0; r.said = null; tracker.said = null;
+    setCount(null); setLive(true); sfx('go'); buzz('heavy');
+    // the start of the set outranks whatever setup help was still being read out
+    hush(); coachSay(startLine(exercise, tip), true);
   };
   const countIn = () => { const r = ref.current; if (r.live || r.counting) return; unlockAudio(); r.counting = true; setCount(3); };
 
   useEffect(() => {
     if (count === null) return;
     if (count === 0) { go(); return; }
-    sfx('count'); say(String(count), { force: true });
+    sfx('count'); coachSay({ text: String(count), kind: 'chat' }, true);
     const t = setTimeout(() => setCount(count - 1), 900);
     return () => clearTimeout(t);
   }, [count]);
@@ -78,7 +86,7 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
     coach.onRep((e) => {
       const r = ref.current;
       if (!r.live) return;
-      r.moved = performance.now();
+      r.repped = true;
       const before = tracker.golden;
       repFeel({ n: e.index, target: props.current.target, quality: e.quality, clean: e.clean, fix: e.faults[0], el: num.current });
       if (tracker.golden > before) setGolden(e.index);
@@ -93,35 +101,32 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
     void cam.start(video.current!, (frame) => {
       const r = ref.current;
       if (r.done) return;
+      r.repped = false;
       const s = coach.update(frame);
       const c = canvas.current;
       if (c) {
         if (c.width !== c.clientWidth || c.height !== c.clientHeight) { c.width = c.clientWidth; c.height = c.clientHeight; }
         const fit = frame.aspect > 1.05 && innerHeight > innerWidth ? frame.aspect : null;
         setWide((w) => (w === fit ? w : fit));
-        drawSkeleton(c.getContext('2d')!, frame, s, { width: c.width, height: c.height, mirror: cam.facing === 'user', cover: !fit });
+        drawSkeleton(c.getContext('2d')!, frame, s, { width: c.width, height: c.height, mirror: cam.facing === 'user', cover: !fit, view: exercise.camera!.view });
       }
-      const now = performance.now(), t = props.current.target;
+      const t = props.current.target;
       if (!r.live) {
-        if (!r.counting && (s.phase === 'ready' || s.phase === 'holding')) countIn();
+        // a practice that stopped before "go" starts over
+        if (s.over) coach.reset();
+        else if (!r.counting && (s.phase === 'ready' || s.phase === 'holding')) countIn();
       } else {
-        if (Math.abs(s.depth - r.depth) > 0.08) { r.depth = s.depth; r.moved = now; }
-        if (s.phase === 'holding') r.moved = now;
         const sec = Math.floor(s.holdSec);
-        if (hold && sec > r.held) {
-          r.held = sec; sfx('tick');
-          if (t && t - sec > 0 && t - sec <= 3) say(['Almost', 'Stay tight', 'Hold on'][t - sec - 1]!, { force: true });
-          else if (sec % 5 === 0) say(String(sec), { force: true });
-        }
-        const done = hold ? sec : s.reps;
-        if (t && done >= t && !r.hit) { r.hit = true; sfx('set'); buzz('success'); say(hold ? 'Target. Hold longer if you can' : 'Target hit. Two more?', { force: true }); }
+        if (hold && sec > r.held) { sfx('tick'); coachSay(holdLine(r.held, sec, t)); r.held = sec; }
+        if (t && (hold ? sec : s.reps) >= t && !r.hit) { r.hit = true; sfx('set'); buzz('success'); }
         const full = !hold && s.depth > 0.9;
         if (full && !r.full) sfx('tick');
         r.full = full;
-        if (done > 0 && now - r.moved > (r.hit ? 4000 : 6000)) finish();
       }
-      if (s.cue && s.cue !== r.said && s.cueKind !== 'good') say(s.cue);
-      r.said = s.cue ?? r.said;
+      // a rep speaks for itself (see feel.ts), and the end of a set is spoken by whoever asked for it
+      if (s.cue && s.cue !== r.said && !r.repped && !s.over && (r.live || s.cue !== 'Keep going')) coachSay(cueLine(s.cue, s.cueKind));
+      r.said = s.cue;
+      if (r.live && s.over) { r.over = true; finish(); }
       setSt(s);
     }, (s, _d, p) => { setStatus(s); if (p !== undefined) setProgress(p); setMirror(cam.facing === 'user'); });
     return () => cam.stop();
@@ -142,7 +147,7 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
       if (f && c) {
         const h = Math.round(640 / f.aspect);
         if (c.width !== 640 || c.height !== h) { c.width = 640; c.height = h; }
-        drawSkeleton(c.getContext('2d')!, f, state, { width: 640, height: h, mirror: false });
+        drawSkeleton(c.getContext('2d')!, f, state, { width: 640, height: h, mirror: false, view: exercise.camera!.view });
       }
       if (i >= frames.length) { i = 0; start = now + 600; own.reset(); }
     };
@@ -150,7 +155,8 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
     return () => cancelAnimationFrame(raf);
   }, [demo]);
 
-  useEffect(() => () => { hush(); }, []);
+  // leaving in the middle stops the talking; a finished set may still be told how it went
+  useEffect(() => () => { if (!ref.current.done) hush(); }, []);
 
   const value = hold ? Math.floor(st.holdSec) : st.reps;
   const shown = live || demo ? value : 0;
@@ -179,15 +185,17 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
           </div>
           <IconBtn icon={sound ? 'sound' : 'mute'} label={sound ? 'Mute' : 'Unmute'} onClick={toggleSound} />
           {!demo && !blocked && <IconBtn icon="flip" label="Flip camera" onClick={() => void cam.flip()} />}
-          <IconBtn icon="x" label="Leave camera" onClick={() => { cam.stop(); onCancel(); }} />
+          <IconBtn icon="x" label="Leave camera" onClick={() => leave()} />
         </div>
 
         {blocked ? (
           <div className="stack" style={{ flex: 1, justifyContent: 'flex-end' }}>
             <h2 className="cast h1">{status === 'denied' ? 'Camera is off' : status === 'nocamera' ? 'No camera here' : 'The coach could not start'}</h2>
-            <p className="dim">{status === 'denied' ? 'To let the coach see you, allow the camera in your settings. You can also count your own reps.'
-              : status === 'nocamera' ? 'That is fine. Count your own reps and the session works the same.' : 'Check your connection and try again, or count your own reps.'}</p>
-            <Btn size="lg" block onClick={onCancel}>Count myself</Btn>
+            <p className="dim">{status === 'denied' ? 'To let the coach see you, allow the camera in your settings.'
+              : status === 'nocamera' ? 'The session still works without one.' : 'Check your connection and try again.'} If you count yourself, it is not checked and earns less XP.</p>
+            {/* the camera gave up part way: what it already saw is not thrown away */}
+            {live && value > 0 && <Btn size="lg" block onClick={finish}>Bank {value} {hold ? 'seconds' : value === 1 ? 'rep' : 'reps'}</Btn>}
+            <Btn kind={live && value > 0 ? 'soft' : undefined} size="lg" block onClick={() => leave(true)}>Count myself</Btn>
             {exercise.camera && <Btn kind="soft" block onClick={() => { setSt(IDLE); setDemo(true); }}>Watch the coach work</Btn>}
           </div>
         ) : (
@@ -217,13 +225,13 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
               ) : (
                 <div className="wk-shade" style={{ padding: '18px 22px' }} aria-live="polite">
                   <div className="cast h2" style={{ color: st.cueKind === 'fix' ? 'var(--pop)' : '#fff' }}>
-                    {st.cue ?? (hit ? (hold ? 'Target. Keep holding' : 'Target. Two more?') : live ? exercise.cues[1] : 'Get into position')}
+                    {st.cue ?? (hit ? (hold ? 'Target. Keep holding' : 'Target. Two more?') : live ? tip ?? exercise.cues[1] : 'Get into position')}
                   </div>
                   {!live && !demo && <div className="small dim" style={{ marginTop: 6 }}>{setupHint(exercise)} Video never leaves this phone.</div>}
                   {(live || demo) && <div className="row small" style={{ marginTop: 10 }}><span>Form</span><div className="grow"><Sleeve thin value={st.form / 100} label="Form score" /></div><span className="num">{Math.round(st.form)}</span></div>}
                 </div>
               )}
-              {demo ? <Btn size="lg" block onClick={onCancel}>Count myself</Btn>
+              {demo ? <Btn size="lg" block onClick={() => leave(false)}>Count myself</Btn>
                 : live ? <Btn size="lg" block onClick={finish}>{hit ? 'Bank it' : 'Done'}</Btn>
                 : !loading && count === null && <Btn size="lg" block onClick={countIn}>Start now</Btn>}
             </div>

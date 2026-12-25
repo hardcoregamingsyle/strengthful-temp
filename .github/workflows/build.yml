@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [types, engine, vision, motion, game, figure, auth]
+        part: [types, engine, muscles, vision, motion, game, figure, auth]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

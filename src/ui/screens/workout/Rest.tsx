@@ -5,10 +5,10 @@ import { Btn } from '../../components/kit';
 import { Behind, Mega, Pad, useShot } from '../../stage';
 import { sfx } from '../../fx/sound';
 import { buzz } from '../../fx/haptics';
-import { say } from '../../fx/voice';
+import { coachSay } from './feel';
 import { Flood, useRoom } from './room';
 
-export default function Rest({ seconds, next, banked, calm, onDone }: { seconds: number; next: SessionStep; banked: number; calm: boolean; onDone: () => void }) {
+export default function Rest({ seconds, next, banked, calm, onDone, note }: { seconds: number; next: SessionStep; banked: number; calm: boolean; onDone: () => void; note?: string | null }) {
   const [end, setEnd] = useState(() => Date.now() + seconds * 1000);
   const [left, setLeft] = useState(seconds);
   const over = useRef(false);
@@ -27,7 +27,7 @@ export default function Rest({ seconds, next, banked, calm, onDone }: { seconds:
     if (calm || over.current) return;
     if (left === 0) { over.current = true; sfx('go'); buzz('heavy'); onDone(); }
     else if (left <= 3) sfx('count');
-    else if (left === 10) say(`Ten seconds. ${ex.name} next`);
+    else if (left === 10) coachSay({ text: `Ten seconds. ${ex.name} next`, kind: 'info' });
   }, [left]);
 
   return (
@@ -36,6 +36,7 @@ export default function Rest({ seconds, next, banked, calm, onDone }: { seconds:
       {banked > 0 && <p className="cast h2 pop" style={{ alignSelf: 'flex-start', background: 'var(--ink)', color: 'var(--on)', borderRadius: 99, padding: '9px 18px 10px', marginTop: 8 }}>+{banked} XP</p>}
       <Pad />
       <section ref={foot} className="stack">
+        {note && <div className="panel" role="status"><p className="h3">Next time</p><p className="small">{note}</p></div>}
         <div>
           <p className="h3">{calm ? 'Take your time. ' : 'Breathe. '}Next, {next.target} {next.unit === 'sec' ? 'seconds' : 'reps'}{ex.unilateral ? ' each side' : ''}</p>
           <h1 className="cast wk-name">{ex.name}</h1>

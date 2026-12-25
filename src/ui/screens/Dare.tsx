@@ -105,7 +105,8 @@ function Create() {
     const m = new Map<string, SetLog>();
     for (const s of sessions) for (const x of s.sets) {
       const e = EX[x.exerciseId];
-      if (!e || e.role === 'mobility' || x.block === 'warmup' || x.done <= 0) continue;
+      // a score to beat has to be one the camera saw, when the move has a camera
+      if (!e || e.role === 'mobility' || x.block === 'warmup' || x.done <= 0 || (e.camera && x.source !== 'camera')) continue;
       const old = m.get(x.exerciseId);
       if (!old || x.done > old.done) m.set(x.exerciseId, x);
     }
@@ -170,7 +171,7 @@ function First() {
     <div className="fit dr-fit" style={{ '--fit': '84dvh' } as React.CSSProperties}>
       <Hero title="Dare a friend" back={() => useApp.getState().go({ name: 'you' })} h={84}>
         <h2 className="cast h1">Set a score first</h2>
-        <p style={{ margin: '8px 0 16px' }}>Finish one workout and your best sets show up here, ready to send.</p>
+        <p style={{ margin: '8px 0 16px' }}>Finish one workout and your best sets show up here, ready to send. Moves with a camera coach need the camera.</p>
         <Btn block size="lg" onClick={() => useApp.getState().go({ name: 'home' })}>Go train</Btn>
       </Hero>
       <div className="after"><Paste /></div>

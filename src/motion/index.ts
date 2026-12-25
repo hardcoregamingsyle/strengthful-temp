@@ -1,3 +1,3 @@
-export { MotionEngine, type GaitReport } from './engine';
-export { MotionTracker, requestMotionPermission } from './tracker';
+export { MotionEngine } from './engine';
+export { Outings, QUIET_MS, MIN_ACTIVE_SEC, type Outing } from './outings';
 export { simulate, replay, type Sim, type SimKind, type SimOptions } from './sim';

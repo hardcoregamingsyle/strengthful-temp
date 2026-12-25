@@ -3,9 +3,9 @@ import type { Exercise } from '../../../types';
 import { Btn, Stepper } from '../../components/kit';
 import CoachCamera from '../workout/CoachCamera';
 
-/** One fitness test: count with the camera, type a number you know, or say you are not sure. */
-export function useTest({ exercise, value, start, unit, onSave }: {
-  exercise: Exercise; value: number | null | undefined; start: number; unit: string; onSave: (v: number | null) => void;
+/** One fitness test: count with the camera, type a number you know, or leave it out. */
+export function useTest({ exercise, value, start, unit, onSave, skip = 'Not sure' }: {
+  exercise: Exercise; value: number | null | undefined; start: number; unit: string; onSave: (v: number | null) => void; skip?: string;
 }) {
   const [camera, setCamera] = useState(false);
   const [typing, setTyping] = useState(value != null);
@@ -34,7 +34,7 @@ export function useTest({ exercise, value, start, unit, onSave }: {
         </>}
       <div className="row between">
         {typing && exercise.camera ? <Btn kind="bare" onClick={() => setCamera(true)}>Use the camera</Btn> : <span />}
-        <Btn kind="bare" onClick={() => onSave(null)}>Not sure</Btn>
+        <Btn kind="bare" onClick={() => onSave(null)}>{skip}</Btn>
       </div>
     </>
   );

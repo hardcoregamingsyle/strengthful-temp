@@ -21,7 +21,10 @@ const one = async (j) => {
   p.on('console', (m) => m.type() === 'error' && console.log(name, 'console:', m.text().slice(0, 260)));
   p.on('pageerror', (e) => console.log(name, 'page error:', e.message.slice(0, 300)));
   try {
-    await p.goto(`${base}/?dev=${q}`, { waitUntil: 'domcontentloaded', timeout: 25000 }); await p.waitForTimeout(+(opt('wait') ?? 3200));
+    await p.goto(`${base}/?dev=${q}`, { waitUntil: 'domcontentloaded', timeout: 25000 });
+    // a seeded person has not done the muscle check, which would cover every other screen
+    if (!q.startsWith('assess')) await p.waitForFunction('window.app', null, { timeout: 20000 }).then(() => p.evaluate('window.app.setState({ assessed: true })')).catch(() => {});
+    await p.waitForTimeout(+(opt('wait') ?? 3200));
     for (const o of opts.filter((x) => x.startsWith('tap:'))) { await p.getByRole('button', { name: o.slice(4) }).first().click({ timeout: 4000 }); await p.waitForTimeout(1100); }
     if (opt('scroll')) { await p.evaluate((y) => { const s = document.querySelector('.sheet') ?? document.scrollingElement; s.scrollTo(0, y); }, +opt('scroll')); await p.waitForTimeout(700); }
     shots.push({ name, i: jobs.indexOf(j), png: (await p.screenshot({ fullPage: opts.includes('full') })).toString('base64') });

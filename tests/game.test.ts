@@ -70,6 +70,34 @@ describe('levels and xp', () => {
   });
 });
 
+describe('unchecked sets', () => {
+  const by = (source: SetLog['source'], o: Partial<SetLog> = {}) => set({ done: 30, form: null, cleanReps: null, source, ...o });
+  const xpOf = (sets: SetLog[], claimed = 0) => (G.finishSession(G.initGame(day(0)), { ...session(day(0)), sets, xp: claimed }, { profile, now: day(0), sessions: [], abilityBefore: ab, abilityAfter: ab }).events.find((e) => e.type === 'xp') as { amount: number }).amount;
+  it('earn about a third when the camera could have watched, and more when it could not', () => {
+    for (const source of ['tap', 'timer'] as const) {
+      const hold = source === 'timer';
+      const seen = G.setXp(by('camera', hold ? { exerciseId: 'plank', unit: 'sec', done: 90 } : {}), 0);
+      const said = G.setXp(by(source, hold ? { exerciseId: 'plank', unit: 'sec', done: 90 } : {}), 0);
+      expect(said / seen).toBeCloseTo(0.35, 1);
+    }
+    // towel curl has no camera: 30 reps, 3 s each, two sides unless it says otherwise
+    const full = G.setXp(by('camera', { exerciseId: 'towel-curl' }), 0);
+    expect(G.setXp(by('tap', { exerciseId: 'towel-curl' }), 0) / full).toBeCloseTo(0.6, 1);
+  });
+  it('get no combo bonus, and the ceiling is cut the same way', () => {
+    expect(G.setXp(by('tap'), 20)).toBe(G.setXp(by('tap'), 0));
+    const seen = Array.from({ length: 4 }, () => by('camera')), said = Array.from({ length: 4 }, () => by('tap'));
+    expect(xpOf(said, 1e9)).toBeLessThanOrEqual(Math.ceil(xpOf(seen, 1e9) * 0.3));
+    expect(xpOf(said, 1e9)).toBeGreaterThanOrEqual(xpOf(said));
+  });
+  it('set no record on a move the camera could have watched', () => {
+    const before = [{ ...session(day(0)), sets: [by('camera', { done: 5 })] }];
+    const records = (sets: SetLog[]) => G.finishSession(G.initGame(day(1)), { ...session(day(1)), sets }, { profile, now: day(1), sessions: before, abilityBefore: ab, abilityAfter: ab }).events.filter((e) => e.type === 'record').length;
+    expect(records([by('tap', { done: 500 })])).toBe(0);
+    expect(records([by('camera', { done: 6 })])).toBe(1);
+  });
+});
+
 describe('streak', () => {
   it('60 days on a 4 day week: rest days keep it alive', () => {
     let g = G.initGame(day(0));

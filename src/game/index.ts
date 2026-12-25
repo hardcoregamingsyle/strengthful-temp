@@ -57,10 +57,16 @@ function workSec(s: Pick<SetLog, 'done' | 'unit' | 'exerciseId'>): number {
   return Math.min(600, Math.max(0, s.done) * one * (e?.unilateral ? 2 : 1));
 }
 
+/** Did the camera see it? A set on the person's own word only counts for part. */
+const checked = (s: Pick<SetLog, 'source'>) => s.source === 'camera';
+/** Less when they could have used the camera than when the move has none. */
+const unchecked = (s: Pick<SetLog, 'exerciseId'>) => (EX[s.exerciseId]?.camera ? 0.35 : 0.6);
+
 /** About 10 XP a session minute, assuming rest takes about as long as work (heuristic). */
 export function setXp(log: SetLog, combo: number): number {
   const sec = workSec(log);
   if (sec <= 0) return 0;
+  if (!checked(log)) return Math.max(1, Math.round((sec / 3) * unchecked(log)));
   const form = log.form === null ? 1 : 0.7 + 0.5 * Math.max(0, Math.min(100, log.form)) / 100;
   const mult = 1 + Math.min(20, Math.max(0, combo)) / 40;
   return Math.max(1, Math.round((sec / 3) * form * mult));
@@ -258,9 +264,10 @@ export function finishSession(
       return 0;
     });
 
+    // a record needs a witness, when the move has a camera
     const best = (list: SetLog[]) => {
       const m = new Map<string, number>();
-      for (const s of list) m.set(s.exerciseId, Math.max(m.get(s.exerciseId) ?? 0, s.done));
+      for (const s of list.filter((x) => checked(x) || !EX[x.exerciseId]?.camera)) m.set(s.exerciseId, Math.max(m.get(s.exerciseId) ?? 0, s.done));
       return m;
     };
     const old = best(earlier.flatMap((s) => s.sets));

@@ -5,35 +5,39 @@ import type {
   AbilityEstimate, Assessment, BrainState, Equipment, Exercise, MoveLog, Muscle, Pattern, Profile, SessionLog, SetLog,
 } from '../types';
 import {
-  abilityFrom, abilityNow, baseOf, clamp, DAY, dayKey, fatigueNow, K, penalty, repsAt, weightedFatigue,
+  abilityFrom, abilityNow, baseOf, clamp, clockWasWrong, DAY, dayKey, fatigueNow, K, penalty, repsAt, weightedFatigue,
 } from './ability';
+import { claimed, claimRoom, finite, initMuscles, muscleEvidence, muscleMove, trustOf } from './muscles';
 import { freshNet, learn, netOffset } from './net';
 
 export function initBrain(profile: Profile, a: Assessment, now: number): BrainState {
-  const prior = 6 + a.experience * 7 - (profile.age > 60 ? 4 : 0);
+  const prior = 6 + (finite(a.experience) ? a.experience : 0) * 7 - (profile.age > 60 ? 4 : 0);
   const est = (mean: number, tested: boolean): AbilityEstimate => ({ mean: clamp(mean, 0, 100), sd: tested ? 8 : 14, t: now });
-  const from = (id: string, n: number | null): number | null => (n === null ? null : abilityFrom(EX[id], n));
+  const from = (id: string, n: number | null): number | null => (finite(n) ? abilityFrom(EX[id], clamp(n, 0, baseOf(EX[id]) * 8)) : null);
   const push = from(a.pushupKind === 'wall' ? 'pushup-wall' : a.pushupKind === 'knee' ? 'pushup-knee' : 'pushup', a.pushups);
   const legs = from('squat', a.squats);
   const core = from('plank', a.plankSec);
-  const hang = a.hangSec === null ? null : Math.min(40, abilityFrom(EX['hang'], a.hangSec));
-  const pulls = a.pullups !== null && a.pullups > 0 ? abilityFrom(EX['pullup'], a.pullups) : null;
+  const held = from('hang', a.hangSec);
+  const hang = held === null ? null : Math.min(40, held);
+  const pulls = from('pullup', a.pullups || null);
   const pull = pulls !== null || hang !== null ? Math.max(pulls ?? 0, hang ?? 0) : null;
-  return {
+  const brain: BrainState = {
     ability: {
       push: est(push ?? prior, push !== null),
       pull: est(pull ?? prior, pull !== null),
       legs: est(legs ?? prior + 6, legs !== null),
       core: est(core ?? prior + 2, core !== null),
       posture: est(prior + 4, false),
-      engine: est(8 + 11 * Math.log1p(Math.max(0, a.jogMin) / 2), true),
+      engine: est(8 + 11 * Math.log1p(clamp(finite(a.jogMin) ? a.jogMin : 0, 0, 600) / 2), true),
     },
     fatigue: Object.fromEntries(MUSCLES.map((m) => [m, 0])) as Record<Muscle, number>,
     fatigueT: now,
     net: freshNet(),
     replay: [],
     history: [],
+    form: {},
   };
+  return { ...brain, muscles: initMuscles(brain, a, now) };
 }
 
 /** Predicted reps (or seconds) to failure right now. */
@@ -62,41 +66,77 @@ const TRANSFER: Partial<Record<Pattern, Pattern>> = { push: 'core', core: 'push'
 function addFatigue(brain: BrainState, now: number, add: Partial<Record<Muscle, number>>): Pick<BrainState, 'fatigue' | 'fatigueT'> {
   const f = fatigueNow(brain, now);
   for (const [m, v] of Object.entries(add) as [Muscle, number][]) f[m] = clamp(f[m] + v, 0, 100);
-  return { fatigue: f, fatigueT: Math.max(now, brain.fatigueT) };
+  return { fatigue: f, fatigueT: clockWasWrong(brain, now) ? now : Math.max(now, brain.fatigueT) };
 }
 
-export function applySet(brain: BrainState, log: SetLog): BrainState {
-  const e: Exercise | undefined = EX[log.exerciseId];
-  if (!e) return brain;
+/** Saved or imported numbers can be junk: an unusable set is dropped, wild values are capped. */
+function cleanLog(log: SetLog, e: Exercise): SetLog | null {
+  if (!finite(log.done) || !finite(log.t)) return null;
+  const cap = baseOf(e) * 8, done = clamp(log.done, 0, cap);
+  return {
+    ...log, done,
+    target: finite(log.target) ? clamp(log.target, 0, cap) : done,
+    form: finite(log.form) ? clamp(log.form, 0, 100) : null,
+    cleanReps: finite(log.cleanReps) ? clamp(log.cleanReps, 0, done) : null,
+    effort: log.effort === 1 || log.effort === 2 || log.effort === 3 ? log.effort : null,
+    predictedMax: finite(log.predictedMax) ? log.predictedMax : 0,
+    features: Array.isArray(log.features) && log.features.every(finite) ? log.features : [],
+  };
+}
+
+/** What the camera saw this time. `sets` counts the camera sets in a row that had this same fix. */
+function remember(brain: BrainState, id: string, log: SetLog, form: number): BrainState['form'] {
+  const fix = typeof log.fix === 'string' && log.fix.trim() ? log.fix.trim().slice(0, 60) : null;
+  const prev = brain.form?.[id];
+  const sets = prev && prev.fix === fix && finite(prev.sets) ? Math.min(99, prev.sets + 1) : 1;
+  return { ...brain.form, [id]: { form, fix, t: log.t, sets } };
+}
+
+export function applySet(brain: BrainState, raw: SetLog): BrainState {
+  const e: Exercise | undefined = EX[raw.exerciseId];
+  const log = e && cleanLog(raw, e);
+  if (!e || !log) return brain;
   const max = Math.max(1, predictMax(brain, e.id, log.t, log.features));
   const intensity = clamp(log.done / max, 0.2, 1.1);
   const size = e.role === 'mobility' ? 1.2 : 9;
   const add: Partial<Record<Muscle, number>> = {};
   for (const [m, v] of Object.entries(e.muscles) as [Muscle, number][]) add[m] = v * intensity * size * (log.done > 0 ? 1 : 0);
   const next: BrainState = { ...brain, ...addFatigue(brain, log.t, add) };
-  // Easy warm-ups and mobility say little about strength.
-  if (e.role === 'mobility' || (log.block === 'warmup' && log.effort !== 3)) return next;
+  if (e.camera && log.source === 'camera' && log.form !== null && log.done > 0) next.form = remember(brain, e.id, log, log.form);
+  // Easy warm-ups, cool-downs and mobility say little about strength.
+  if (e.role === 'mobility' || ((log.block === 'warmup' || log.block === 'cooldown') && log.effort !== 3)) return next;
 
   const obs = observe(log);
+  const trust = trustOf(e, log.source);
+  const failed = log.effort === 3 || log.done < log.target;
+  // Doing all that was asked only shows "at least this much": the plan asks for less than the max on purpose.
+  // Only struggling, stopping short or rough form on camera may lower a score.
+  const floor = obs.lowerBound || (!failed && !(log.form !== null && log.form < 60));
   const p = e.pattern;
   const cur = brain.ability[p];
   const prior = abilityNow(brain, p, log.t);
   const pen = penalty(weightedFatigue(fatigueNow(brain, log.t), e.muscles));
-  const y = abilityFrom(e, obs.reps);
-  const z = y + pen - netOffset(brain.net, log.features);
-  if (obs.lowerBound && z <= prior) return next;
+  next.muscles = muscleEvidence(brain, e, { reps: obs.reps * Math.exp(pen / K), sd: obs.sd, trust, failed, floor, cap: 10, paced: true }, log.t);
+
+  const y = abilityFrom(e, claimed(trust, obs.reps, baseOf(e)));
+  let z = y + pen - netOffset(brain.net, log.features);
+  if ((floor || (!failed && e.level < prior - 8)) && z <= prior) return next;
+  // An unchecked claim counts only as a little better than what is already known.
+  if (trust < 1) z = Math.min(z, prior + 6);
 
   const days = Math.max(0, (log.t - cur.t) / DAY);
   const v = cur.sd * cur.sd + days * 0.8 + 1;
   const gain = v / (v + obs.sd * obs.sd);
-  const delta = clamp(gain * (z - prior), -10, 10);
+  const full = clamp(gain * (z - prior), -10, 10);
+  const weight = full > 0 ? trust : 1;
+  const delta = Math.min(full * weight, claimRoom(trust, days));
   const ability = { ...brain.ability };
-  ability[p] = { mean: clamp(prior + delta, 0, 100), sd: Math.max(2, Math.sqrt((1 - gain) * v)), t: log.t };
+  ability[p] = { mean: clamp(prior + delta, 0, 100), sd: Math.max(2, Math.sqrt((1 - gain * weight) * v)), t: log.t };
   const o = TRANSFER[p];
   if (o) ability[o] = { ...ability[o], mean: clamp(ability[o].mean + Math.max(0, delta) * 0.15, 0, 100) };
   next.ability = ability;
 
-  if (log.features.length === brain.net.sizes[0]) {
+  if (trust === 1 && log.features.length === brain.net.sizes[0]) {
     // The net learns only what is left after the Kalman update, so it cannot hide a real ability change.
     const row = { x: [...log.features], y: clamp((y - (prior + delta - pen)) / 10, -1, 1) };
     Object.assign(next, learn(brain.net, brain.replay, row));
@@ -105,9 +145,9 @@ export function applySet(brain: BrainState, log: SetLog): BrainState {
 }
 
 export function applyMove(brain: BrainState, move: MoveLog): BrainState {
-  const min = move.activeSec / 60;
-  if (min <= 0) return brain;
+  const min = Math.min(600, move.activeSec / 60);
   const rate = { walk: 0.4, hike: 0.9, cycle: 1, jog: 1.2, run: 1.5 }[move.kind];
+  if (!(min > 0) || !rate || !finite(move.endedAt)) return brain;
   const load = Math.min(45, min * rate);
   const next: BrainState = {
     ...brain,
@@ -116,8 +156,10 @@ export function applyMove(brain: BrainState, move: MoveLog): BrainState {
   const cap = { walk: 30, hike: 45, cycle: 60, jog: 62, run: 70 }[move.kind];
   const cur = abilityNow(brain, 'engine', move.endedAt);
   if (min >= 5) {
-    const mean = cur < cap ? Math.min(cap, cur + Math.min(1.5, (rate * min) / 30)) : cur;
+    const step = Math.min(1.5, (rate * min) / 30);
+    const mean = cur < cap ? Math.min(cap, cur + step) : cur;
     next.ability = { ...brain.ability, engine: { ...brain.ability.engine, mean, t: move.endedAt } };
+    next.muscles = muscleMove(brain, move.kind, step, cap, move.endedAt);
   }
   return next;
 }

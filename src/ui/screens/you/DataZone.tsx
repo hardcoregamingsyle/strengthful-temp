@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { useApp } from '../../../store/store';
 import { Btn, Sheet, toast } from '../../components/kit';
+import { clearAssess } from '../onboarding/assessSave';
 
 export default function DataZone() {
   const [sheet, setSheet] = useState<'import' | 'delete' | null>(null);
@@ -68,7 +69,7 @@ export default function DataZone() {
           <input className="field" value={word} autoCapitalize="none" autoComplete="off" spellCheck={false} onChange={(e) => setWord(e.target.value)} />
         </label>
         <button type="button" className="btn block yu-danger" disabled={word.trim().toLowerCase() !== 'delete'}
-          onClick={() => { close(); useApp.getState().resetAll(); }}>Delete everything</button>
+          onClick={() => { close(); clearAssess(); useApp.getState().resetAll(); }}>Delete everything</button>
         <Btn kind="bare" block onClick={close}>Keep my progress</Btn>
       </Sheet>
     </section>

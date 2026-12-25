@@ -39,6 +39,9 @@ const page = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScal
 page.on('pageerror', (x) => console.log('page error', x.message.slice(0, 200)));
 page.on('console', (m) => m.type() === 'error' && console.log('console', m.text().slice(0, 200)));
 await page.goto(`${base}/?dev=single&ex=${id}&n=${reps + 30}`);
+// a seeded test person has not done the first-run fitness check, which would cover the workout
+await page.waitForFunction(() => (window as { app?: unknown }).app, null, { timeout: 15000 });
+await page.evaluate(() => (window as unknown as { app: { setState(s: object): void } }).app.setState({ assessed: true }));
 await page.getByRole('button', { name: /camera/i }).first().click({ timeout: 15000 });
 const go = page.getByRole('button', { name: /^(start|go)/i });
 if (await go.count().catch(() => 0)) await go.first().click({ timeout: 1500 }).catch(() => {});

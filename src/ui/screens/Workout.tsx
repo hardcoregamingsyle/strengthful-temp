@@ -6,20 +6,35 @@ import * as game from '../../game';
 import { Btn, Choice, IconBtn, Segmented, Sheet, fmtTime, toast } from '../components/kit';
 import { sfx, unlockAudio } from '../fx/sound';
 import { buzz } from '../fx/haptics';
-import { say, hush } from '../fx/voice';
+import { hush } from '../fx/voice';
+import { endLine } from '../fx/lines';
+import { advice } from '../../vision/advice';
 import { burst } from '../fx/particles';
 import { Behind, Mega, Pad, useShot } from '../stage';
 import CoachCamera from './workout/CoachCamera';
 import TapCounter from './workout/TapCounter';
 import Rest from './workout/Rest';
-import { repFeel, resetTracker, tracker, type SetResult } from './workout/feel';
+import { coachSay, repFeel, resetTracker, tracker, type SetResult } from './workout/feel';
 import { WK_CSS } from './workout/style';
 import { useRoom } from './workout/room';
 
 type Mode = 'brief' | 'doing' | 'switch' | 'rate' | 'rest';
 type Count = 'camera' | 'tap';
-const KEY = 'strengthful-count-mode';
+/* a new key: the old one was flipped to "count myself" just by closing the camera */
+const KEY = 'strengthful-count';
 const byId = (id: string) => EXERCISES.find((e) => e.id === id)!;
+/** The two sides of a one-sided move as one set. It only counts as seen if the camera saw both. */
+function bothSides(a: SetResult, b: SetResult): SetResult {
+  const seen = a.source === 'camera' && b.source === 'camera';
+  return {
+    ...b, done: Math.min(a.done, b.done), source: seen ? 'camera' : a.source !== 'camera' ? a.source : b.source,
+    cleanReps: seen ? Math.min(a.cleanReps ?? 0, b.cleanReps ?? 0) : null,
+    form: !seen ? null : a.form === null || b.form === null ? b.form ?? a.form : Math.round((a.form + b.form) / 2),
+    slowdown: Math.max(a.slowdown ?? 0, b.slowdown ?? 0),
+    // the worse side decides what to work on
+    fix: (b.form ?? 100) <= (a.form ?? 100) ? b.fix ?? a.fix : a.fix ?? b.fix,
+  };
+}
 const stepSec = (s: SessionStep) => (s.unit === 'sec' ? s.target : s.target * byId(s.exerciseId).secPerRep) * (byId(s.exerciseId).unilateral ? 2 : 1) + s.restSec + 8;
 
 export default function Workout() {
@@ -31,13 +46,17 @@ export default function Workout() {
   const [first, setFirst] = useState<SetResult | null>(null);
   const [result, setResult] = useState<SetResult | null>(null);
   const [rest, setRest] = useState({ sec: 0, xp: 0 });
+  /* counting by hand for now, without changing the saved choice: one step, or the whole visit when the camera is blocked */
+  const [byHand, setByHand] = useState<string | null>(null);
+  /* one thing to do better, from the set just done */
+  const [note, setNote] = useState<string | null>(null);
   const [sheet, setSheet] = useState<'close' | 'swap' | 'hurt' | null>(null);
   const logged = useRef('');
 
   const step = active?.plan.steps[active.index];
   const finished = !!active && !step;
   const move = step && byId(step.exerciseId);
-  const [foot, y] = useRoom<HTMLElement>(mode, step?.id, count, sheet);
+  const [foot, y] = useRoom<HTMLElement>(mode, step?.id, count, byHand, sheet);
   const big = { fill: 0.9, style: { textIndent: '-.035em' }, top: 0.115, h: Math.max(0.2, Math.min(0.46, (y - 0.115) * 0.80)) };
   useShot(!move || mode === 'doing' || mode === 'rest' ? null : mode === 'rate' ? { pose: 'proud', rect: [0.05, 0.10, 0.95, y - 0.02], spin: true } : { pose: move.anim, muscles: move.muscles, spin: true, rect: [0.03, 0.105, 0.97, y - 0.02] });
 
@@ -47,7 +66,8 @@ export default function Workout() {
     const get = () => { void navigator.wakeLock?.request('screen').then((l) => { if (gone) void l.release(); else lock = l; }).catch(() => {}); };
     const vis = () => { if (!document.hidden) get(); };
     get(); document.addEventListener('visibilitychange', vis);
-    return () => { gone = true; void lock?.release().catch(() => {}); document.removeEventListener('visibilitychange', vis); hush(); };
+    // the last set of a session is still being talked about while the rewards open
+    return () => { gone = true; void lock?.release().catch(() => {}); document.removeEventListener('visibilitychange', vis); if (useApp.getState().route.name !== 'rewards') hush(); };
   }, []);
 
   if (!active || !step) {
@@ -62,8 +82,8 @@ export default function Workout() {
 
   const ex = byId(step.exerciseId);
   const rated = step.block === 'main' || step.block === 'finisher';
-  const canCamera = rated && !!ex.camera;
-  const how: Count = canCamera ? count : 'tap';
+  const canCamera = !!ex.camera;
+  const how: Count = canCamera && byHand !== step.id && byHand !== 'all' ? count : 'tap';
   const dare = active.dare && active.dare.exerciseId === ex.id ? { name: active.dare.from, score: active.dare.score } : undefined;
   const side = ex.unilateral ? (first ? 'Second side' : 'First side') : null;
   const setLabel = step.setCount > 1 ? `Set ${step.setIndex + 1} of ${step.setCount}` : step.block === 'warmup' ? 'Warm-up' : step.block === 'cooldown' ? 'Cool-down' : 'One set';
@@ -71,8 +91,8 @@ export default function Workout() {
   const timeLeft = active.plan.steps.slice(active.index).reduce((a, s) => a + stepSec(s), 0);
   const unit = step.unit === 'sec' ? 'seconds' : 'reps';
 
-  const choose = (c: Count) => { setCount(c); localStorage.setItem(KEY, c); };
-  const start = () => { unlockAudio(); if (!first) resetTracker(active.combo); setMode('doing'); };
+  const choose = (c: Count) => { setCount(c); setByHand(null); localStorage.setItem(KEY, c); };
+  const start = () => { unlockAudio(); hush(); setNote(null); if (!first) resetTracker(active.combo); setMode('doing'); };
 
   const record = (r: SetResult, effort: Effort | null) => {
     const key = `${active.startedAt}:${step.id}:${active.index}`;
@@ -80,9 +100,9 @@ export default function Workout() {
     logged.current = key;
     const log: SetLog = {
       id: uid(), t: Date.now(), exerciseId: ex.id, block: step.block, target: step.target, done: r.done, unit: step.unit,
-      form: r.form, cleanReps: r.cleanReps, effort, source: r.source, predictedMax: step.predictedMax, features: step.features,
+      form: r.form, cleanReps: r.cleanReps, effort, source: r.source, fix: r.fix ?? null, predictedMax: step.predictedMax, features: step.features,
     };
-    if (ex.mode === 'hold' && rated) repFeel({ n: r.done, target: null, quality: r.form ?? 80, clean: (r.form ?? 80) >= 70 });
+    if (ex.mode === 'hold' && rated && r.source === 'camera') repFeel({ n: r.done, target: null, quality: r.form ?? 80, clean: (r.form ?? 80) >= 70, quiet: true });
     const xp = game.setXp(log, calm ? 0 : tracker.combo);
     useApp.getState().recordSet(log, { xp, combo: tracker.combo, bestCombo: tracker.best, golden: tracker.golden });
     sfx('clank'); buzz('success'); burst('chalk', undefined, undefined, 1.5);
@@ -95,13 +115,13 @@ export default function Workout() {
 
   const onDone = (r: SetResult) => {
     if (r.done <= 0) { toast('Nothing counted yet. Try again when ready'); setMode('brief'); return; }
-    if (ex.unilateral && !first) { setFirst(r); setMode('switch'); sfx('set'); say('Switch sides', { force: true }); return; }
-    const both: SetResult = first ? {
-      ...r, done: Math.min(first.done, r.done),
-      cleanReps: first.cleanReps === null || r.cleanReps === null ? null : Math.min(first.cleanReps, r.cleanReps),
-      form: first.form === null || r.form === null ? r.form ?? first.form : Math.round((first.form + r.form) / 2),
-      slowdown: Math.max(first.slowdown ?? 0, r.slowdown ?? 0),
-    } : r;
+    if (ex.unilateral && !first) { setFirst(r); setMode('switch'); sfx('set'); hush(); coachSay({ text: 'Switch sides', kind: 'info' }, true); return; }
+    const both = first ? bothSides(first, r) : r;
+    const tipNext = advice(ex, both.fix);
+    setNote(tipNext);
+    // a hold that reached its target was finished, not broken
+    const over = r.over && !(ex.mode === 'hold' && both.done >= step.target);
+    if (both.source === 'camera') coachSay(endLine({ done: both.done, hold: ex.mode === 'hold', over, advice: tipNext }), true);
     if (!rated) { record(both, null); return; }
     setResult(both); setMode('rate'); sfx('set');
   };
@@ -122,8 +142,8 @@ export default function Workout() {
   if (mode === 'doing') {
     const k = `${step.id}-${active.index}-${first ? 2 : 1}`;
     return how === 'camera'
-      ? <CoachCamera key={k} exercise={ex} target={step.target} headline={`${headline}. Target ${step.target} ${unit}`} ghost={dare} onDone={onDone} onCancel={() => { choose('tap'); setMode('brief'); }} />
-      : <TapCounter key={k} exercise={ex} target={step.target} headline={headline} ghost={dare} timed={!rated} onDone={onDone} onCancel={() => setMode('brief')} />;
+      ? <CoachCamera key={k} exercise={ex} target={step.target} headline={`${headline}. Target ${step.target} ${unit}`} ghost={dare} tip={step.tip} onDone={onDone} onCancel={() => setMode('brief')} onTap={(blocked) => setByHand(blocked ? 'all' : step.id)} />
+      : <TapCounter key={k} exercise={ex} target={step.target} headline={headline} ghost={dare} timed={!rated} tip={step.tip} onDone={onDone} onCancel={() => setMode('brief')} />;
   }
 
   const guess: Effort = !result ? 2 : (result.slowdown ?? 0) > 0.35 || result.done < step.target ? 3 : result.source === 'camera' && (result.slowdown ?? 0) < 0.08 && result.done > step.target ? 1 : 2;
@@ -141,13 +161,14 @@ export default function Workout() {
       </header>
 
       {mode === 'rest' ? (
-        <Rest seconds={rest.sec} next={step} banked={rest.xp} calm={calm} onDone={() => setMode('brief')} />
+        <Rest seconds={rest.sec} next={step} banked={rest.xp} calm={calm} note={note} onDone={() => setMode('brief')} />
       ) : mode === 'rate' && result ? (
         <>
           <Behind><Mega {...big}>{result.done}</Mega></Behind>
           <Pad />
           <section ref={foot} className="stack" style={{ gap: 11 }}>
             <p className="h3">{result.done} {unit} of {ex.name}{result.form !== null ? `, form ${result.form}` : ''}</p>
+            {note && <div className="panel"><p className="h3">Next time</p><p className="small">{note}</p></div>}
             <h1 className="cast h1">How did that feel?</h1>
             {([[1, 'Easy, had lots left'], [2, 'Just right'], [3, 'Nearly failed']] as const).map(([v, t]) => (
               <Choice key={v} on={guess === v} title={t} onClick={() => record(result, v)} />
@@ -173,12 +194,14 @@ export default function Workout() {
               <p className="h3">{step.target} {unit}{ex.unilateral ? ' each side' : ''}, {setLabel.toLowerCase()}</p>
               <h1 className="cast wk-name">{ex.name}</h1>
               <p className="small" style={{ marginTop: 8 }}>{dare ? `${dare.name} did ${dare.score}. Beat it with good form.` : `${ex.cues.join('. ')}.`}</p>
+              {step.tip && <p className="h3" style={{ marginTop: 8 }}>This set: {step.tip}</p>}
             </div>
-            {canCamera && <Segmented<Count> label="How to count" value={count} onChange={choose} options={[{ value: 'camera', label: 'Camera coach' }, { value: 'tap', label: 'Count myself' }]} />}
+            {canCamera && <Segmented<Count> label="How to count" value={how} onChange={choose} options={[{ value: 'camera', label: 'Camera coach' }, { value: 'tap', label: 'Count myself' }]} />}
+            {how === 'tap' && <p className="small">{canCamera ? 'Not checked: you count it yourself, so it earns much less XP.' : 'Not checked: this move has no camera coach, so it earns less XP.'}</p>}
             <Btn size="lg" block onClick={start}>
-              {how === 'camera' ? 'Start with camera' : !rated && ex.mode === 'hold' ? 'Start timer' : ex.mode === 'hold' ? 'Start hold' : 'Start set'}
+              {how === 'camera' ? 'Start with camera' : ex.mode === 'hold' ? 'Open timer' : 'Start set'}
             </Btn>
-            {!rated && <Btn kind="bare" onClick={() => useApp.getState().skipStep()}>Skip this one</Btn>}
+            {!rated && <Btn kind="bare" onClick={() => { reset(); useApp.getState().skipStep(); }}>Skip this one</Btn>}
           </section>
         </>
       )}

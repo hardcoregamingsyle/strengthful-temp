@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import * as engine from '../../engine';
 import * as game from '../../game';
-import { EX, PATTERN_LABEL, TIERS, tierOf } from '../../data/exercises';
-import { planRequest, useApp } from '../../store/store';
-import type { Energy, Quest, SessionStep } from '../../types';
+import { EX, TIERS, tierOf } from '../../data/exercises';
+import { useApp } from '../../store/store';
+import type { Energy, Quest, SessionLog, SessionStep } from '../../types';
 import { PATTERNS } from '../../types';
-import { Btn, Chip, Segmented, Sheet, Sleeve, Slider, Toggle, plural, toast } from '../components/kit';
+import { Btn, Segmented, Sheet, Sleeve, Slider, Toggle, plural, toast } from '../components/kit';
+import { Icon } from '../components/icons';
 import { Behind, Mega, Pad, Still, useShot, type Shot } from '../stage';
 import { useRoom } from './workout/room';
 import { burst } from '../fx/particles';
@@ -13,15 +14,52 @@ import { sfx } from '../fx/sound';
 import { buzz } from '../fx/haptics';
 
 const CSS = `
-.hm-line{min-height:92px;display:flex;flex-direction:column;justify-content:flex-end}
-.hm-say{font-size:clamp(31px,9vw,39px);line-height:.98}.hm-move{font-size:clamp(38px,11.4vw,50px);line-height:.95}
-.hm-today{margin-top:7px;font-weight:620;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.hm-time{margin:14px 0 10px}
-.hm-min{right:var(--pad);top:calc(45.5dvh + 6px);font-size:30px;opacity:.95}
-@media (max-height:700px){.hm-line{min-height:62px}.hm-say{font-size:27px}.hm-move{font-size:34px}.hm-today{margin-top:4px;font-size:14.5px;-webkit-line-clamp:1}.hm-time{margin:8px 0 6px}.hm-min{display:none}}
+.hm-path{position:relative;flex:1;min-height:0;margin:0 calc(var(--pad) * -1);container-type:size}
+.hm-road{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;fill:none;stroke-linecap:round}
+.hm-stop{position:absolute;width:var(--s);height:var(--s);margin:calc(var(--s) / -2) 0 0 calc(var(--s) / -2);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;line-height:1;font-size:calc(var(--s) * .52)}
+.hm-stop.done{background:var(--ink);color:var(--on)}
+.hm-stop.locked{background:var(--lo);box-shadow:inset 0 0 0 3px rgb(var(--i) / .5)}
+.hm-stop.check{background:var(--pop);color:var(--pop-on);box-shadow:0 0 0 3px var(--pop-on),0 0 0 7px var(--pop);font-size:calc(var(--s) * .34)}
+.hm-stop.check.done{background:var(--ink);color:var(--on)}
+.hm-stop.now{background:var(--ink);color:var(--on);font-size:calc(var(--s) * .34);box-shadow:0 8px 0 rgb(0 0 0 / .26);transition:transform .08s,box-shadow .08s}
+.hm-stop.now.check{background:var(--pop);color:var(--pop-on);font-size:calc(var(--s) * .3);box-shadow:0 0 0 4px var(--pop-on),0 8px 0 4px var(--pop)}
+.hm-stop.now::after{content:'';position:absolute;inset:6px;border-radius:50%;border:2px solid currentColor;opacity:.22;pointer-events:none}
+.hm-stop.now:active{transform:translateY(6px);box-shadow:0 2px 0 rgb(0 0 0 / .26)}
+.hm-stop.pulse::before{content:'';position:absolute;inset:-2px;border-radius:50%;border:3px solid var(--ink);opacity:0;animation:hm-pulse 2.2s ease-out infinite;pointer-events:none}
+.hm-stop .two{font-size:.84em;line-height:.88;width:min-content}
+.hm-stop small{font-size:max(11px, calc(var(--s) * .125));font-weight:760;margin-top:.25em}
+.hm-ring{position:absolute;left:-13px;top:-13px;width:calc(100% + 26px);height:calc(100% + 26px);max-width:none;transform:rotate(-90deg);fill:none;stroke-width:6;pointer-events:none}
+.hm-say{font-size:clamp(27px,7.8vw,34px);line-height:.98;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.hm-mins{min-height:44px;margin:10px 0 2px}
+.hm-secret{position:relative}.hm-secret canvas{filter:brightness(0);opacity:.62}
+.hm-secret b{position:absolute;inset:0;display:grid;place-items:center;font-size:120px;color:var(--big)}
+@media (max-height:700px){.hm-say{font-size:24px}.hm-mins{margin:4px 0 0}}
+@media (max-height:600px){.hm-say{font-size:21px;-webkit-line-clamp:2}}
+@keyframes hm-pulse{0%{transform:scale(1);opacity:.75}70%,100%{transform:scale(1.34);opacity:0}}
 `;
 
 const POKES: Shot['pose'][] = ['flex', 'wave', 'cheer', 'proud', 'discus'];
+
+/* The road, in percent of the path area: two lessons behind, the one you are on, then the ones you cannot see into yet. */
+const ROAD = [
+  { x: 34, y: 92, s: 'clamp(34px, 9.5cqh, 52px)', o: 1 },
+  { x: 14, y: 81.5, s: 'clamp(40px, 11cqh, 60px)', o: 1 },
+  { x: 31, y: 61, s: 'clamp(76px, 25cqh, 124px)', o: 1 },
+  { x: 39, y: 38.5, s: 'clamp(40px, 11.5cqh, 62px)', o: 1 },
+  { x: 17, y: 28, s: 'clamp(40px, 10cqh, 54px)', o: 0.82 },
+  { x: 17, y: 15.5, s: 'clamp(34px, 8.5cqh, 46px)', o: 0.62 },
+  { x: 36, y: 6, s: 'clamp(28px, 7cqh, 38px)', o: 0.45 },
+  { x: 17, y: -8, s: 'clamp(28px, 6.5cqh, 34px)', o: 0.35 },
+];
+const HERE = 2;
+/** With little behind you the road slides down, so a beginner does not see an empty floor. */
+const SLIDE = [17, 9, 0];
+type Spot = { x: number; y: number };
+/** a smooth line through the stops */
+const curve = (p: Spot[]) => p.slice(1).reduce((d, b, i) => {
+  const a = p[i]!, z = p[i - 1] ?? a, c = p[i + 2] ?? b;
+  return `${d}C${a.x + (b.x - z.x) / 6} ${a.y + (b.y - z.y) / 6} ${b.x - (c.x - a.x) / 6} ${b.y - (c.y - a.y) / 6} ${b.x} ${b.y}`;
+}, `M${p[0]!.x} ${p[0]!.y}`);
 
 export default function Home() {
   const profile = useApp((s) => s.profile)!;
@@ -35,38 +73,38 @@ export default function Home() {
   const incoming = useApp((s) => s.incoming);
   const { go, setPrefs, setSettings, startSession } = useApp.getState();
 
-  const [sheet, setSheet] = useState<null | 'streak' | 'adjust' | 'plan'>(null);
-  const [beat, setBeat] = useState(-1);
+  const [sheet, setSheet] = useState<null | 'streak' | 'adjust'>(null);
   const [poke, setPoke] = useState<{ pose: Shot['pose']; n: number } | null>(null);
   const now = useMemo(() => Date.now(), [brain, prefs, g]);
   const score = Math.round(engine.strengthScore(brain, now));
-  const plan = useMemo(() => engine.planSession(brain, profile, sessions, moves, planRequest({ prefs, profile, settings })), [brain, profile, sessions, moves, prefs, settings.quiet]);
   const load = useMemo(() => engine.dayLoad(sessions, moves, now), [sessions, moves, now]);
-  const list = useMemo(() => grouped(plan.steps), [plan]);
-  const work = useMemo(() => { const m = list.filter((x) => x.step.block === 'main' || x.step.block === 'finisher'); return m.length ? m : list; }, [list]);
   const trained = sessions.some((s) => game.dayKey(s.endedAt) === game.dayKey(now));
-  const rest = plan.kind === 'recovery';
-  const names = work.slice(0, 2).map((x, i) => (i ? EX[x.step.exerciseId].name.toLowerCase() : EX[x.step.exerciseId].name)), more = work.length - names.length;
-  const today = names.length < 2 ? names.join('') : `${names.slice(0, more > 0 ? undefined : -1).join(', ')}${more > 0 ? ` and ${more} more` : ` and ${names.at(-1)}`}`;
+  const lesson = sessions.length + 1;
 
-  /* The statue runs a trailer of today's session: a moment of standing, then each move. */
-  useEffect(() => {
-    if (active) return;
-    const t = setInterval(() => setBeat((b) => (b + 1 >= work.length ? -1 : b + 1)), 4600);
-    return () => clearInterval(t);
-  }, [work.length, !active]);
+  // Nobody picks what is inside a lesson, so a choice saved by an older version must not linger.
+  useEffect(() => { if (prefs.focus) setPrefs({ focus: null }); }, [prefs.focus]);
   useEffect(() => { if (!poke) return; const t = setTimeout(() => setPoke(null), 2400); return () => clearTimeout(t); }, [poke]);
-  const showing = active || poke ? undefined : work[beat];
-  const ex = showing && EX[showing.step.exerciseId];
-  const [words, floor] = useRoom<HTMLElement>(ex?.id, !!active, trained);
-  useShot({ pose: poke?.pose ?? ex?.anim ?? (rest ? 'rest' : trained ? 'proud' : 'stand'), rect: [0.03, 0.085, 0.97, Math.max(0.34, floor - 0.012)], muscles: ex?.muscles, spin: true, yaw: poke?.pose === 'discus' ? 60 : rest && !ex ? 48 : undefined });
+  const [words, floor] = useRoom<HTMLElement>(!!active, trained, !!incoming);
+  useShot({ pose: poke?.pose ?? (trained ? 'proud' : 'stand'), rect: [0.5, 0.11, 0.99, Math.max(0.36, floor - 0.012)], spin: true, yaw: poke?.pose === 'discus' ? 60 : 22 });
 
-  const scrub = (minutes: number) => { setPrefs({ minutes }); setPoke(null); };
+  const begin = () => {
+    if (active) { sfx('tap'); go({ name: 'workout' }); return; }
+    sfx('go'); buzz('medium');
+    const plan = useApp.getState().makePlan();
+    if (plan) startSession(plan);
+  };
+  const done = active ? active.index / Math.max(1, active.plan.steps.length) : 0;
+  const line = active ? `Lesson ${lesson} is ${done < 0.34 ? 'waiting for you' : done < 0.67 ? 'half done' : 'nearly done'}.`
+    : load.capReached ? 'That is plenty for one day. Muscles grow while you rest.'
+      : load.message ?? game.openerLine(g, profile, sessions, now);
+  const mood = prefs.energy < 3 ? 'Tired' : prefs.energy > 3 ? 'Fired up' : '';
+  const feel = mood && settings.quiet ? `${mood}, quiet` : settings.quiet ? 'Quiet mode' : mood === 'Tired' ? 'Tired today' : mood;
+
   return (
     <>
       <style>{CSS}</style>
       <main className="poster">
-        <Behind><Mega top={0.105} h={0.35} weight={560 + 340 * Math.min(1, prefs.minutes / 30)}>{prefs.minutes}</Mega><span className="cast hm-min">min</span></Behind>
+        <Behind><Mega top={0.14} h={0.3} fill={0.43} style={{ left: '50%' }}>{String(lesson).padStart(2, '0')}</Mega></Behind>
         <header className="row between" style={{ minHeight: 48 }}>
           <button type="button" className="cast" style={{ fontSize: 30, minHeight: 48 }} onClick={() => { sfx('tap'); setSheet('streak'); }} aria-label={`Streak ${plural(g.streak.current, 'day')}. Open details`}>
             {g.streak.current ? plural(g.streak.current, 'day') : 'Day one'}
@@ -78,33 +116,28 @@ export default function Home() {
             </button>}
         </header>
 
-        <Pad onTap={() => { const n = (poke?.n ?? Math.floor(Math.random() * 5)) + 1; sfx('clank', n % 6); buzz('medium'); setPoke({ pose: POKES[n % POKES.length]!, n }); }} />
+        <div className="hm-path">
+          <Pad style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: '50%', margin: 0 }} onTap={() => { const n = (poke?.n ?? Math.floor(Math.random() * 5)) + 1; sfx('clank', n % 6); buzz('medium'); setPoke({ pose: POKES[n % POKES.length]!, n }); }} />
+          <Road sessions={sessions} label={active ? 'Carry on' : trained ? 'Go again' : 'Start'} ring={active ? done : null} calm={settings.calm} onGo={begin} />
+        </div>
 
-        <section ref={words} style={{ position: 'relative' }}>
+        <section ref={words}>
           {incoming && !active && (
-            <Btn block className="pop-c" style={{ marginBottom: 14, whiteSpace: 'normal' }} onClick={() => go({ name: 'dare' })}>{incoming.from} did {incoming.score} {EX[incoming.exerciseId]?.name.toLowerCase()}{EX[incoming.exerciseId]?.mode === 'hold' ? ' seconds' : 's'}. Your turn</Btn>
+            <Btn block className="pop-c" style={{ marginBottom: 12, whiteSpace: 'normal' }} onClick={() => go({ name: 'dare' })}>{incoming.from} did {incoming.score} {EX[incoming.exerciseId]?.name.toLowerCase()}{EX[incoming.exerciseId]?.mode === 'hold' ? ' seconds' : 's'}. Your turn</Btn>
           )}
-          <div key={ex ? ex.id : 'line'} className="slidein hm-line">
-            {ex && showing
-              ? <><p className="h3">{showing.sets > 1 ? `${showing.sets} sets of ` : ''}{showing.step.target}{showing.step.unit === 'sec' ? ' seconds' : ' reps'}{ex.unilateral ? ', each side' : ''}</p><h1 className="cast hm-move">{ex.name}</h1></>
-              : <h1 className="cast hm-say">{active ? `You stopped at move ${Math.min(active.index + 1, active.plan.steps.length)} of ${active.plan.steps.length}` : game.openerLine(g, profile, sessions, now)}</h1>}
-            {!ex && !active && <p className="hm-today">{rest ? 'Easy today: ' : 'Today: '}{today}</p>}
-          </div>
+          <h1 key={line} className="cast slidein hm-say">{line}</h1>
           {active ? (
-            <div className="stack" style={{ marginTop: 20 }}>
-              <Btn block size="lg" onClick={() => go({ name: 'workout' })}>Carry on</Btn>
-              <Btn kind="bare" onClick={() => useApp.getState().endSession()}>{active.sets.length ? 'Bank what I did' : 'Start over'}</Btn>
-            </div>
+            <Btn kind="bare" style={{ marginLeft: -14, marginTop: 6 }} onClick={() => useApp.getState().endSession()}>{active.sets.length ? 'Bank what I did' : 'Start over'}</Btn>
           ) : (
             <>
-              <div className="hm-time"><Slider label="Minutes today" min={2} max={60} value={prefs.minutes} onChange={scrub} /></div>
-              <Btn block size="lg" onClick={() => { sfx('go'); buzz('medium'); startSession(plan); }}>
-                {rest ? 'Start recovery' : trained ? 'Go again' : 'Start'}
-              </Btn>
-              <div className="row between" style={{ marginTop: 2 }}>
-                <Btn kind="bare" style={{ marginLeft: -14 }} onClick={() => setSheet('plan')}>{plural(list.length, 'move')}, {Math.max(1, Math.round(plan.estSeconds / 60))} min{g.boostUntil > now ? ', 2x XP' : ''}</Btn>
-                <Btn kind="bare" style={{ marginRight: -14 }} onClick={() => setSheet('adjust')}>{prefs.focus ? PATTERN_LABEL[prefs.focus] + ' day' : prefs.energy < 3 ? 'Tired today' : prefs.energy > 3 ? 'Fired up' : settings.quiet ? 'Quiet mode' : 'Adjust'}</Btn>
+              <div className="row between hm-mins">
+                <p className="row" style={{ gap: 6, alignItems: 'baseline', whiteSpace: 'nowrap' }}>
+                  <b className="cast num" style={{ fontSize: 38 }}>{prefs.minutes}</b>
+                  <span className="h3">min{g.boostUntil > now ? ', 2x XP' : ' today'}</span>
+                </p>
+                <Btn kind="soft" size="sm" onClick={() => setSheet('adjust')}>{feel || 'Adjust'}</Btn>
               </div>
+              <Slider label="Minutes today" min={2} max={60} value={prefs.minutes} onChange={(minutes) => { setPrefs({ minutes }); setPoke(null); }} />
             </>
           )}
         </section>
@@ -118,33 +151,10 @@ export default function Home() {
         <Btn block onClick={() => go({ name: 'dare' })}>Dare a friend</Btn>
       </div>
 
-      <Sheet open={sheet === 'plan'} onClose={() => setSheet(null)} title={plan.title}>
-        <p>{load.message ?? plan.why[0]}</p>
-        <ol className="lines">
-          {list.map(({ step, sets }) => {
-            const e = EX[step.exerciseId];
-            return (
-              <li key={step.id} className="row" style={{ padding: '12px 0' }}>
-                <Still shot={{ pose: e.anim, still: 0.5, muscles: e.muscles }} w={76} />
-                <span className="grow"><span className="h3" style={{ display: 'block' }}>{e.name}</span><span className="small dim">{step.reason}</span></span>
-                <span className="cast num" style={{ fontSize: 27, whiteSpace: 'nowrap', textAlign: 'right' }}>{sets > 1 ? `${sets} × ` : ''}{step.target}{step.unit === 'sec' ? ' s' : ''}</span>
-              </li>
-            );
-          })}
-        </ol>
-        {plan.why.length > 1 && <ul className="stack small dim" style={{ gap: 6 }}>{plan.why.slice(1).map((w) => <li key={w}>{w}</li>)}</ul>}
-        <Btn block size="lg" onClick={() => { setSheet(null); startSession(plan); }}>Start</Btn>
-      </Sheet>
-
       <Sheet open={sheet === 'adjust'} onClose={() => setSheet(null)} title="Adjust today">
         <div className="stack"><h3 className="h3">How do you feel?</h3>
           <Segmented<number> label="Energy" value={prefs.energy <= 2 ? 1 : prefs.energy >= 4 ? 5 : 3} onChange={(e) => setPrefs({ energy: e as Energy })}
             options={[{ value: 1, label: 'Tired' }, { value: 3, label: 'Normal' }, { value: 5, label: 'Fired up' }]} /></div>
-        <div className="stack"><h3 className="h3">What do you want to hit?</h3>
-          <div className="row wrap" style={{ gap: 8 }}>
-            <Chip on={!prefs.focus} onClick={() => setPrefs({ focus: null })}>Coach decides</Chip>
-            {PATTERNS.map((p) => <Chip key={p} on={prefs.focus === p} onClick={() => setPrefs({ focus: p })}>{PATTERN_LABEL[p]}</Chip>)}
-          </div></div>
         <Toggle on={settings.quiet} onChange={(quiet) => setSettings({ quiet })} title="Quiet mode" detail="No jumping. Good for late nights and thin floors." />
         <Btn block size="lg" onClick={() => setSheet(null)}>Done</Btn>
       </Sheet>
@@ -158,6 +168,59 @@ export default function Home() {
           <p style={{ padding: '14px 0' }}><b>Best ever: {plural(g.streak.best, 'day')}.</b></p>
         </div>
       </Sheet>
+    </>
+  );
+}
+
+/** The lesson path. What is in a lesson stays unknown until you are in it. Every fifth one is a checkpoint. */
+function Road({ sessions, label, ring, calm, onGo }: { sessions: SessionLog[]; label: string; ring: number | null; calm: boolean; onGo: () => void }) {
+  const lesson = sessions.length + 1;
+  const slide = SLIDE[Math.min(sessions.length, HERE)]!;
+  const stops = ROAD.map((r, i) => ({ ...r, y: r.y + slide, n: lesson + i - HERE })).filter((s) => s.n > 0 && s.y >= 4);
+  const here = stops.findIndex((s) => s.n === lesson);
+  const peek = (n: number, el: HTMLElement) => {
+    sfx('tick'); buzz('light');
+    if (n < lesson) { toast(`Lesson ${n} done, ${new Date(sessions[n - 1]!.endedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`); return; }
+    el.animate?.([{ translate: '0' }, { translate: '-6px' }, { translate: '6px' }, { translate: '-3px' }, { translate: '0' }], { duration: 360 });
+    toast(n % 5 === 0 ? `Checkpoint ${n}: ${plural(n - lesson, 'lesson')} to go` : `Locked. Finish lesson ${lesson} first.`);
+  };
+  return (
+    <>
+      <svg className="hm-road" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+        <path d={curve(stops.slice(here))} stroke="rgb(var(--i) / .42)" strokeWidth="7" strokeDasharray="0 17" vectorEffect="non-scaling-stroke" />
+        {here > 0 && <path d={curve(stops.slice(0, here + 1))} stroke="var(--ink)" strokeWidth="9" vectorEffect="non-scaling-stroke" />}
+      </svg>
+      {stops.map((s) => {
+        const check = s.n % 5 === 0, state = s.n < lesson ? 'done' : s.n === lesson ? 'now' : 'locked';
+        const now = state === 'now';
+        const size = check && !now ? `calc(${s.s} * 1.18)` : s.s;
+        return (
+          <button key={s.n} type="button" className={`hm-stop ${state} ${check ? 'check' : ''} ${now && ring === null && !calm ? 'pulse' : ''}`}
+            style={{ left: `${s.x}%`, top: `${s.y}%`, '--s': size, opacity: s.o } as CSSProperties}
+            aria-label={now ? label : check ? `Checkpoint ${s.n}, ${state}` : `Lesson ${s.n}, ${state}`}
+            aria-describedby={now ? 'hm-lesson' : undefined}
+            onClick={(e) => (now ? onGo() : peek(s.n, e.currentTarget))}>
+            {now ? (
+              <>
+                {check && <Icon name="star" style={{ width: '18%', height: '18%' }} />}
+                <span className={`cast ${label.includes(' ') ? 'two' : ''}`}>{label}</span>
+                <small id="hm-lesson">lesson {s.n}</small>
+                {ring !== null && (
+                  <svg className="hm-ring" viewBox="0 0 100 100" aria-hidden>
+                    <circle cx="50" cy="50" r="46" stroke="rgb(var(--i) / .25)" />
+                    <circle cx="50" cy="50" r="46" stroke="var(--pop)" strokeLinecap="round" strokeDasharray={`${Math.max(0.03, ring) * 289} 289`} />
+                  </svg>
+                )}
+              </>
+            ) : check ? (
+              <>
+                <Icon name="star" style={{ width: '44%', height: '44%' }} />
+                <span className="cast num">{s.n}</span>
+              </>
+            ) : state === 'done' ? <Icon name="check" strokeWidth={3.6} style={{ width: '48%', height: '48%' }} /> : <span className="cast" aria-hidden>?</span>}
+          </button>
+        );
+      })}
     </>
   );
 }
@@ -226,23 +289,27 @@ function Quests() {
   );
 }
 
+/** A new move is coming. Which one stays a secret. */
 function NextUnlock() {
   const brain = useApp((s) => s.brain)!, profile = useApp((s) => s.profile)!;
   const best = useMemo(() => {
     const now = Date.now();
-    return PATTERNS.filter((p) => p !== 'engine').map((p) => ({ p, u: engine.nextUnlock(brain, p, profile.equipment, now) })).filter((x) => x.u).sort((a, b) => b.u!.pct - a.u!.pct)[0];
+    return PATTERNS.filter((p) => p !== 'engine').map((p) => engine.nextUnlock(brain, p, profile.equipment, now)).filter((u) => u !== null).sort((a, b) => b.pct - a.pct)[0];
   }, [brain, profile.equipment]);
-  if (!best?.u) return null;
-  const { exercise, have, need, pct, etaDays } = best.u, gap = Math.max(1, Math.ceil(need - have));
+  if (!best) return null;
+  const { have, need, pct, etaDays } = best, gap = Math.max(1, Math.ceil(need - have));
   return (
-    <button type="button" style={{ display: 'block', width: '100%' }} onClick={() => { sfx('tap'); useApp.getState().go({ name: 'ladder', pattern: best.p }); }}>
-      <h2 className="cast h2" style={{ marginBottom: 14 }}>Next unlock: {exercise.name}</h2>
-      <Still shot={{ pose: exercise.anim, still: 0.5, muscles: exercise.muscles }} w="100%" h={250} />
-      <span className="stack" style={{ gap: 10, marginTop: 16 }}>
+    <section>
+      <h2 className="cast h2" style={{ marginBottom: 14 }}>A mystery move is close</h2>
+      <div className="hm-secret">
+        <Still shot={{ pose: 'flex', still: 0.5 }} w="100%" h={230} />
+        <b className="cast" aria-hidden>?</b>
+      </div>
+      <div className="stack" style={{ gap: 10, marginTop: 16 }}>
         <Sleeve value={pct / 100} label="Unlock progress" />
-        <span className="h3">{plural(gap, 'point')} to go{etaDays ? `, about ${plural(etaDays, 'day')} at your pace` : ''}</span>
-      </span>
-    </button>
+        <p className="h3">{plural(gap, 'point')} to go{etaDays ? `, about ${plural(etaDays, 'day')} at your pace` : ''}</p>
+      </div>
+    </section>
   );
 }
 

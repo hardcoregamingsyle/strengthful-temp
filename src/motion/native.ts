@@ -1,9 +1,40 @@
+/** The bridge to the Android background recorder (MotionPlugin.java). */
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { GeoSample, MotionSample } from '../types';
 
-interface Raw { running: boolean; data: string; geo: string }
-interface RecorderPlugin { start(o: { gps: boolean }): Promise<{ gps: boolean }>; drain(): Promise<Raw>; stop(): Promise<void> }
-export interface Recorder { drain(): Promise<{ motion: MotionSample[]; geo: GeoSample[] }>; stop(): Promise<void> }
+export interface RecorderStatus {
+  enabled: boolean;
+  running: boolean;
+  /** false while it waits for the phone to move */
+  sampling: boolean;
+  sensor: boolean;
+  notifications: boolean;
+}
+
+/** A place in the stored readings: which file, and how many records into it. */
+export interface Cursor { seq: number; off: number }
+
+export interface Recorder {
+  start(): Promise<RecorderStatus>;
+  stop(o: { wipe: boolean }): Promise<void>;
+  status(): Promise<RecorderStatus>;
+  requestNotifications(): Promise<{ notifications: boolean }>;
+  /** Reads from a place. `file` is where the data came from; `seq` and `off` are where to read next. */
+  drain(o: Cursor): Promise<Cursor & { data: string; file: number; more: boolean }>;
+  /** Throws away the files before `seq`. */
+  ack(o: { seq: number }): Promise<void>;
+}
+
+let plugin: Recorder | null = null;
+
+/**
+ * The Android recorder, or null in a browser. Not async on purpose: awaiting a Capacitor plugin object
+ * makes JavaScript treat it as a promise, which never settles.
+ */
+export function recorder(): Recorder | null {
+  if (Capacitor.getPlatform() !== 'android') return null;
+  return (plugin ??= registerPlugin<Recorder>('MotionRecorder'));
+}
 
 const view = (b64: string) => { const s = atob(b64), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return new DataView(b.buffer); };
 
@@ -22,17 +53,4 @@ export function decodeGeo(b64: string): GeoSample[] {
     out.push({ t: v.getFloat64(i, true), lat: v.getFloat64(i + 8, true), lon: v.getFloat64(i + 16, true), speed: num(v.getFloat64(i + 24, true)), alt: num(v.getFloat64(i + 32, true)), acc: v.getFloat64(i + 40, true) });
   }
   return out;
-}
-
-/** The Android background recorder (MotionService.java), or null in a browser. */
-export async function nativeRecorder(gps: boolean): Promise<Recorder | null> {
-  if (Capacitor.getPlatform() !== 'android') return null;
-  try {
-    const p = registerPlugin<RecorderPlugin>('MotionRecorder');
-    await p.start({ gps });
-    return {
-      drain: async () => { const r = await p.drain(); return { motion: decodeMotion(r.data), geo: decodeGeo(r.geo) }; },
-      stop: () => p.stop().catch(() => {}),
-    };
-  } catch { return null; }
 }

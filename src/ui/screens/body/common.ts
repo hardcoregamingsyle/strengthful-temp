@@ -1,17 +1,11 @@
-import type { Equipment, Muscle, Pattern } from '../../../types';
-import { PATTERNS } from '../../../types';
-import { PATTERN_MUSCLES } from '../../../engine/ability';
+import type { Equipment, Pattern } from '../../../types';
 
 export const GEAR: Record<Equipment, string> = {
   bar: 'a pull-up bar', chair: 'a chair', wall: 'a wall', table: 'a sturdy table', band: 'a band', dumbbell: 'a dumbbell', backpack: 'a backpack',
 };
 
-/** How able a muscle is: the abilities of the patterns that train it, weighted by how much. 0..100 */
-export function muscleAbility(m: Muscle, ab: Record<Pattern, number>): number {
-  let sum = 0, w = 0;
-  for (const p of PATTERNS) { const k = PATTERN_MUSCLES[p][m] ?? 0; sum += k * ab[p]; w += k; }
-  return w ? sum / w : 0;
-}
+/** A muscle score as a whole number from 0 to 100, whatever it is handed. */
+export const pts = (v: number | undefined) => (Number.isFinite(v) ? Math.round(Math.max(0, Math.min(100, v!))) : 0);
 
 /** Same weights as engine.strengthScore, for past snapshots. */
 export const scoreOf = (a: Record<Pattern, number>) =>

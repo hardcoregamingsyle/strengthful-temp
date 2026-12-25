@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AnimKey, Equipment, Goal, Muscle, SoreSpot } from '../../types';
+import type { AnimKey, Equipment, Gender, Goal, Muscle, SoreSpot } from '../../types';
 import { EX } from '../../data/exercises';
 import { Btn, Chip, Choice, Slider, Stepper } from '../components/kit';
 import { WORLD_ORDER, borrow, type Shot } from '../stage';
@@ -9,11 +9,13 @@ import { buzz } from '../fx/haptics';
 import { useDraft, type Draft } from './onboarding/draft';
 import { Frame } from './onboarding/parts';
 import { useTest } from './onboarding/TestStep';
+import { HeightStep, WeightStep } from './onboarding/BodyStep';
 import { Reveal } from './onboarding/Reveal';
 
 const GOALS: [Goal, string][] = [['strength', 'Get stronger'], ['muscle', 'Build muscle'], ['posture', 'Stand taller'], ['stamina', 'Run longer'], ['energy', 'More energy'], ['presence', 'Look intimidating']];
 const GEAR: [Equipment, string][] = [['chair', 'Chair'], ['table', 'Table'], ['wall', 'Wall'], ['bar', 'Pull-up bar'], ['band', 'Resistance band'], ['dumbbell', 'Dumbbell'], ['backpack', 'Backpack']];
 const SORE: [SoreSpot, string][] = [['knee', 'Knee'], ['shoulder', 'Shoulder'], ['wrist', 'Wrist'], ['elbow', 'Elbow'], ['lowerBack', 'Lower back'], ['neck', 'Neck'], ['ankle', 'Ankle']];
+const GENDERS: [Gender, string][] = [['man', 'Man'], ['woman', 'Woman'], ['unsaid', 'Rather not say']];
 const EXPERIENCE = ['Never really trained', 'Tried it a few times', 'Train now and then', 'Train most weeks', 'Train hard every week'];
 const ANCHORS = ['wake up', 'brush my teeth', 'get home', 'finish homework', 'finish work', 'have dinner'];
 /** finishes the words "I want to" */
@@ -23,7 +25,7 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 /** the statue acts out the last thing you tapped */
 const GOAL_POSE: Record<Goal, Shot> = {
   strength: { pose: 'flex', yaw: 12 }, muscle: { pose: 'flex', yaw: 24, muscles: { chest: 1, shoulders: 1, biceps: 1, abs: 1, quads: 1 } }, posture: { pose: 'proud', yaw: 30 },
-  stamina: { pose: 'run', yaw: 62, pitch: 4, speed: 1 }, energy: { pose: 'squatJump', yaw: 40 }, presence: { pose: 'proud', yaw: 8 },
+  stamina: { pose: 'run', yaw: 62, pitch: 4, speed: 1 }, energy: { pose: 'squatJump', yaw: 40 }, presence: { pose: 'proud', yaw: 6, muscles: { shoulders: 1, neck: 0.8, lats: 1, upperBack: 1 } },
 };
 const GEAR_POSE: Record<Equipment, AnimKey> = { chair: 'dipChair', table: 'rowTable', wall: 'wallSit', bar: 'pullup', band: 'towelCurl', dumbbell: 'towelCurl', backpack: 'rowBackpack' };
 const KINDS: AnimKey[] = ['pushupWall', 'pushupKnee', 'pushup'];
@@ -35,7 +37,7 @@ const clock = (h: number) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
 const flip = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
 const stepsFor = (d: Draft) => [
-  'welcome', 'name', 'age', 'goals', 'gear', 'sore', 'pushups', 'squats', 'plank',
+  'welcome', 'name', 'age', 'gender', 'height', 'weight', 'goals', 'gear', 'sore', 'pushups', 'squats', 'plank',
   ...(d.equipment.includes('bar') ? ['pullups', 'hang'] : []),
   'experience', 'jog', 'time', 'anchor', 'why', 'reveal',
 ];
@@ -131,6 +133,20 @@ export default function Onboarding() {
           )}
         </Frame>
       );
+    case 'gender':
+      return (
+        <Frame {...frame} title="Which one are you?" sub="It helps me shape your plan." scene={{ pose: 'stand', yaw: 16, spin: true }} footer={d.gender ? go() : undefined}>
+          <div className="stack">
+            {GENDERS.map(([g, label]) => (
+              <Choice key={g} title={label} on={d.gender === g} onClick={() => { set({ gender: g, step: steps[i + 1] }); buzz('medium'); }} />
+            ))}
+          </div>
+        </Frame>
+      );
+    case 'height':
+      return <HeightStep key={step} d={d} set={set} next={next} frame={frame} />;
+    case 'weight':
+      return <WeightStep key={step} d={d} set={set} next={next} frame={frame} />;
     case 'goals':
       return (
         <Frame {...frame} title="What do you want?" sub="Pick up to 3." footer={go('Continue', !d.goals.length)} scene={{ spin: true, ...(d.goals.length ? GOAL_POSE[d.goals.at(-1)!] : { pose: 'stand', yaw: 16 } as Shot) }}>

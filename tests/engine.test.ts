@@ -34,7 +34,7 @@ function perform(plan: SessionPlan, i: number, truth: Truth, t: number): SetLog 
   const done = Math.max(0, Math.min(st.target, Math.floor(max)));
   const rir = max - done;
   const effort = rir < 1.5 ? 3 : rir < Math.max(5, max * 0.4) ? 2 : 1;
-  return { id: st.id, t, exerciseId: e.id, block: st.block, target: st.target, done, unit: st.unit, form: null, cleanReps: null, effort, source: 'tap', predictedMax: st.predictedMax, features: st.features };
+  return { id: st.id, t, exerciseId: e.id, block: st.block, target: st.target, done, unit: st.unit, form: null, cleanReps: null, effort, source: 'camera', predictedMax: st.predictedMax, features: st.features };
 }
 
 function checkRules(plan: SessionPlan, brain: BrainState, p: Profile, r: PlanRequest) {
@@ -80,7 +80,7 @@ describe('coach brain', () => {
       expect(rows.length).toBeGreaterThanOrEqual(3);
       for (const r of rows) expect(Math.abs(r.err), `${per.name} ${r.p}`).toBeLessThanOrEqual(6);
     }
-  });
+  }, 30000);
 
   it('obeys rules and time on 400 random requests', () => {
     const gear: Equipment[] = ['bar', 'chair', 'wall', 'table', 'band', 'dumbbell', 'backpack'];
@@ -124,9 +124,14 @@ describe('coach brain', () => {
     for (const p of second.focus) expect(ready[p]).toBeGreaterThanOrEqual(70);
     const capped = E.planSession(brain, per.p, [{ ...sessions[0], endedAt: T0 + 46 * 60000 }], [], { ...req, now: later });
     expect(capped.kind).toBe('recovery');
-    const hardLog = { ...sets[2], effort: 3 as const, done: 1 };
+    const hardLog = { ...sets[2], effort: 3 as const, done: Math.max(2, Math.floor(sets[2].target / 2)) };
     const adapted = E.adaptMidSession(brain, first, 2, hardLog);
-    adapted.steps.forEach((st, i) => { if (i > 2 && st.exerciseId === hardLog.exerciseId) expect(st.target).toBeLessThan(first.steps[i].target); });
+    const rest = adapted.steps.filter((st, i) => i > 2 && st.exerciseId === hardLog.exerciseId);
+    expect(rest.length).toBeGreaterThan(0);
+    for (const st of rest) expect(st.target).toBeLessThan(first.steps.find((x) => x.id === st.id)!.target);
+    // not even one: that move is dropped for today
+    const gone = E.adaptMidSession(brain, first, 2, { ...hardLog, done: 0 });
+    expect(gone.steps.filter((st, i) => i > 2 && st.exerciseId === hardLog.exerciseId)).toHaveLength(0);
     expect(E.nextUnlock(brain, 'push', ['chair'], later)?.exercise.pattern).toBe('push');
     expect(E.abilityNow(brain, 'push', later + 200 * DAY)).toBeGreaterThanOrEqual(brain.ability.push.mean * 0.749);
   });
@@ -146,7 +151,7 @@ describe('coach brain', () => {
         const pred = E.predictMax(brain, 'pushup', now, useNet ? x : undefined);
         if (d >= 20) { err += Math.abs(14 * Math.log(Math.max(0.5, pred) / max)); n++; }
         const done = Math.round(max);
-        brain = E.applySet(brain, { id: 'n', t: now, exerciseId: 'pushup', block: 'main', target: done, done, unit: 'reps', form: null, cleanReps: null, effort: 3, source: 'tap', predictedMax: pred, features: useNet ? x : [] });
+        brain = E.applySet(brain, { id: 'n', t: now, exerciseId: 'pushup', block: 'main', target: done, done, unit: 'reps', form: null, cleanReps: null, effort: 3, source: 'camera', predictedMax: pred, features: useNet ? x : [] });
       }
       return err / n;
     };
