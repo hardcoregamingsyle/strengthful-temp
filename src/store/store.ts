@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
-  Assessment, BrainState, ChestKind, ChestReward, Dare, Energy, GameState, MoveLog, Pattern, PlanRequest,
+  Assessment, BrainState, PainNote, ChestKind, ChestReward, Dare, Energy, GameState, MoveLog, Pattern, PlanRequest,
   PostureScan, Profile, RewardEvent, SessionLog, SessionPlan, SetLog, Settings,
 } from '../types';
 import { PATTERNS } from '../types';
@@ -81,7 +81,10 @@ interface AppState {
   saveScan: (s: PostureScan) => void;
   /** a movement the app noticed by itself: banked without leaving the current screen */
   autoMove: (m: Omit<MoveLog, 'id' | 'xp'>) => void;
-  recordTest: (exerciseId: string, value: number) => void;
+  /** checked: the camera counted it and the number was not raised by hand afterwards */
+  recordTest: (exerciseId: string, value: number, checked?: boolean) => void;
+  /** remember a pain and rework what is left of the lesson */
+  reportPain: (note: Omit<PainNote, 't'>) => void;
   finishAssessment: () => void;
   openChest: () => { kind: ChestKind; reward: ChestReward } | null;
   claimQuest: (id: string) => RewardEvent[];
@@ -249,7 +252,15 @@ export const useApp = create<AppState>()(
         set({ brain, game: r.game, moves: [...s.moves, move] });
       },
 
-      recordTest: (exerciseId, value) => { const b = get().brain; if (b) set({ brain: engine.applyTest(b, exerciseId, value, Date.now()) }); },
+      recordTest: (exerciseId, value, checked = true) => { const b = get().brain; if (b) set({ brain: engine.applyTest(b, exerciseId, value, Date.now(), checked) }); },
+      reportPain: (note) => {
+        const s = get();
+        if (!s.profile || !s.brain) return;
+        const full: PainNote = { ...note, t: Date.now() };
+        const profile = { ...s.profile, pain: [...(s.profile.pain ?? []).filter((p) => p.spot !== full.spot), full] };
+        const active = s.active ? { ...s.active, plan: engine.applyPain(s.brain, profile, s.active.plan, s.active.index, full, planRequest({ ...s, profile })) } : s.active;
+        set({ profile, active });
+      },
       finishAssessment: () => { const b = get().brain; set({ assessed: true, brain: b ? engine.snapshot(b, Date.now()) : b, route: { name: 'home' } }); },
 
       saveScan: (scan) => set((s) => ({ scans: [...s.scans, scan] })),

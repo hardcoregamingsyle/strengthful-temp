@@ -412,7 +412,7 @@ export function specFor(ex: Exercise): Spec {
     squat: () => squat(ex), lunge: () => lunge, hinge: () => hinge, bridge: () => bridge, calf: () => calf,
     situp: () => situp(ex), legraise: () => legraise(ex), plank: () => plank, sideplank: () => sideplank,
     hollow: () => hollow, wallsit: () => wallsit, superman: () => superman(ex), jack: () => jack,
-    highknee: () => highknee, climber: () => climber, burpee: () => burpee, wallangel: () => wallangel, birddog: () => birddog,
+    highknee: () => highknee, climber: () => climber, burpee: () => burpee, wallangel: () => wallangel, birddog: () => birddog, necklift: () => situp(ex),
   };
   return table[d]();
 }

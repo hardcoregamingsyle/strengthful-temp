@@ -28,7 +28,16 @@ export const MUSCLES: Muscle[] = [
 export type Equipment = 'bar' | 'chair' | 'wall' | 'table' | 'band' | 'dumbbell' | 'backpack';
 
 /** Areas the user said hurt. Exercises list what they must be avoided for. */
-export type SoreSpot = 'knee' | 'shoulder' | 'wrist' | 'elbow' | 'lowerBack' | 'neck' | 'ankle';
+export type SoreSpot = 'knee' | 'shoulder' | 'wrist' | 'elbow' | 'lowerBack' | 'neck' | 'ankle' | 'upperBack' | 'hip';
+
+/**
+ * Not all pain is the same. burn: exercise soreness. stiff: from sitting or a phone. nagging: an ache that keeps
+ * coming back. These three are trained (gently). sharp, injury and nerve (tingly, numb, shooting) take moves away.
+ */
+export type PainKind = 'burn' | 'stiff' | 'nagging' | 'sharp' | 'injury' | 'nerve';
+export interface PainNote { spot: SoreSpot; kind: PainKind; /** a little, medium, a lot */ level: 1 | 2 | 3; t: number }
+
+export type PostureIssue = 'headForward' | 'roundShoulders' | 'hipsTipped' | 'hipsUneven' | 'lowBack';
 
 /** 'presence' = look intimidating; it turns up an emphasis that is otherwise small and unannounced. */
 export type Goal = 'strength' | 'muscle' | 'posture' | 'stamina' | 'energy' | 'presence';
@@ -70,7 +79,7 @@ export type Detector =
   | 'pushup' | 'pike' | 'dip' | 'pullup' | 'row' | 'hang'
   | 'squat' | 'lunge' | 'hinge' | 'bridge' | 'calf'
   | 'situp' | 'legraise' | 'plank' | 'sideplank' | 'hollow' | 'wallsit' | 'superman'
-  | 'jack' | 'highknee' | 'climber' | 'burpee' | 'wallangel' | 'birddog';
+  | 'jack' | 'highknee' | 'climber' | 'burpee' | 'wallangel' | 'birddog' | 'necklift';
 
 export type CameraView = 'side' | 'front';
 
@@ -83,7 +92,7 @@ export type AnimKey =
   | 'bridge' | 'bridgeSingle' | 'hinge' | 'hingeSingle' | 'calfRaise' | 'wallSit'
   | 'deadBug' | 'crunch' | 'plank' | 'sidePlank' | 'hollow' | 'legRaise' | 'hangingLegRaise' | 'lSit' | 'dragonFlag' | 'shoulderTap'
   | 'chinTuck' | 'wallAngel' | 'proneY' | 'superman' | 'birdDog' | 'catCow' | 'openBook' | 'hipFlexor' | 'chestStretch' | 'childPose' | 'thoracicExt'
-  | 'jack' | 'highKnees' | 'climber' | 'burpee' | 'marchInPlace' | 'skater' | 'armCircles' | 'inchworm';
+  | 'jack' | 'highKnees' | 'climber' | 'burpee' | 'marchInPlace' | 'skater' | 'armCircles' | 'inchworm' | 'neckPress' | 'neckRecline' | 'neckLift';
 
 export interface Exercise {
   id: string;
@@ -104,8 +113,11 @@ export interface Exercise {
   anim: AnimKey;
   /** Seconds for one controlled rep (reps mode). */
   secPerRep: number;
-  /** 'ladder' = strength progressions, 'cardio' = conditioning, 'mobility' = warm-up / posture / cool-down. */
-  role: 'ladder' | 'cardio' | 'mobility';
+  /** 'ladder' = strength progressions, 'cardio' = conditioning, 'mobility' = warm-up / posture / cool-down,
+   *  'neck' = neck steps, picked only by the measured neck score. */
+  role: 'ladder' | 'cardio' | 'mobility' | 'neck';
+  /** neck steps: the neck strength score (0..100) needed before this is offered */
+  minNeck?: number;
   /** Jumping or stomping. Skipped when the user picks Quiet. */
   noisy?: boolean;
   avoidIf?: SoreSpot[];
@@ -119,14 +131,21 @@ export interface Exercise {
 
 export interface Profile {
   name: string;
-  age: number;
   /** missing on profiles saved before it was asked */
   gender?: Gender;
   heightCm: number | null;
   weightKg: number | null;
   goals: Goal[];
   equipment: Equipment[];
+  /** spots to leave alone (older saves and doctor's orders) */
   sore: SoreSpot[];
+  /** newest note per spot */
+  pain?: PainNote[];
+  posture?: PostureIssue[];
+  /** a doctor said to avoid something, or there was surgery: no posture claims */
+  doctorSaid?: boolean;
+  /** neck questions: true passed, false leave the neck steps out, missing not asked yet */
+  neckClear?: boolean;
   /** Usual minutes a day. */
   minutes: number;
   /** Training days a week the user committed to (2..7). */
@@ -533,6 +552,8 @@ export interface Settings {
   calm: boolean;
   /** the statue wears a training top */
   top?: boolean;
+  /** "get up and move" reminders between two hours of the day */
+  sitBreaks?: { everyMin: number; fromHour: number; toHour: number } | null;
 }
 
 /* ---------------------------------------------------------------- science */

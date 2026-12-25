@@ -8,9 +8,9 @@ import { PATTERNS } from './types';
 
 const DAY = 86400000;
 const PEOPLE: Record<string, { p: Partial<Profile>; a: Assessment; days: number }> = {
-  fresh: { p: { name: 'Sam', age: 16, equipment: ['wall', 'chair'] }, a: { pushups: 6, pushupKind: 'knee', squats: 18, plankSec: 30, pullups: null, hangSec: null, experience: 1, jogMin: 5 }, days: 0 },
-  week3: { p: { name: 'Sam', age: 16, equipment: ['wall', 'chair', 'table'] }, a: { pushups: 9, pushupKind: 'full', squats: 25, plankSec: 45, pullups: null, hangSec: null, experience: 2, jogMin: 12 }, days: 19 },
-  strong: { p: { name: 'Alexandria', age: 29, equipment: ['wall', 'chair', 'table', 'bar', 'backpack'] }, a: { pushups: 38, pushupKind: 'full', squats: 60, plankSec: 150, pullups: 11, hangSec: 60, experience: 4, jogMin: 40 }, days: 45 },
+  fresh: { p: { name: 'Sam', equipment: ['wall', 'chair'] }, a: { pushups: 6, pushupKind: 'knee', squats: 18, plankSec: 30, pullups: null, hangSec: null, experience: 1, jogMin: 5 }, days: 0 },
+  week3: { p: { name: 'Sam', equipment: ['wall', 'chair', 'table'] }, a: { pushups: 9, pushupKind: 'full', squats: 25, plankSec: 45, pullups: null, hangSec: null, experience: 2, jogMin: 12 }, days: 19 },
+  strong: { p: { name: 'Alexandria', equipment: ['wall', 'chair', 'table', 'bar', 'backpack'] }, a: { pushups: 38, pushupKind: 'full', squats: 60, plankSec: 150, pullups: 11, hangSec: 60, experience: 4, jogMin: 40 }, days: 45 },
 };
 
 function seed(kind: string) {
@@ -18,7 +18,7 @@ function seed(kind: string) {
   const end = Date.now();
   let now = end - days * DAY;
   const profile: Profile = {
-    name: 'Sam', age: 16, heightCm: 172, weightKg: null, goals: ['strength', 'posture'], equipment: ['wall'] as Equipment[], sore: [],
+    name: 'Sam', heightCm: 172, weightKg: null, goals: ['strength', 'posture'], equipment: ['wall'] as Equipment[], sore: [],
     minutes: 15, daysPerWeek: 5, anchor: 'brush my teeth', remindHour: 18, reason: 'I want to do ten pull-ups by summer', createdAt: now, ...p,
   };
   useApp.getState().resetAll();
@@ -45,7 +45,7 @@ function seed(kind: string) {
     sessions.push(log); brain = engine.snapshot(brain, t);
   }
   g = game.tick(g, { profile, now: end }).game;
-  useApp.setState({ profile, assessment: a, brain, game: g, sessions, settings: { ...useApp.getState().settings, reminders: false }, prefs: { minutes: 15, energy: 3, focus: null } });
+  useApp.setState({ assessed: new URLSearchParams(location.search).get('dev') !== 'assess', profile, assessment: a, brain, game: g, sessions, settings: { ...useApp.getState().settings, reminders: false }, prefs: { minutes: 15, energy: 3, focus: null } });
 }
 const engineSec = (target: number, id: string) => target * (EX[id].mode === 'hold' ? 1 : EX[id].secPerRep) * (EX[id].unilateral ? 2 : 1);
 

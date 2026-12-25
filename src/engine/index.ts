@@ -6,4 +6,5 @@ export {
   initBrain, predictMax, applySet, applyMove, snapshot, nextUnlock, strengthScore, weeklySets, dayLoad,
 } from './brain';
 export { muscleScores, assessmentTests, applyTest } from './muscles';
+export { painState, applyPain, type PainState } from './pain';
 export { planSession, adaptMidSession, swapStep } from './planner';

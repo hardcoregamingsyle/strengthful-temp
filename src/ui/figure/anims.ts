@@ -329,6 +329,9 @@ function build(): Record<AnimKey, Anim> {
     })(),
     shoulderTap: alt('side', tapBase, w(tapBase, { aL: tap }), w(tapBase, { aR: tap }), FEET, [], 3.6),
 
+    neckPress: rep('side', w(stand(), { hx: 0.02 }), w(stand(), { hx: 0.02 }), FEET, [], 3),
+    neckRecline: rep('side', w(stand(), { hx: 0.075, n: -8 }), w(stand(), { hx: -0.02, n: 2 }), FEET, [], 3),
+    neckLift: rep('side', w(stand(), { hx: 0.075, n: -8 }), w(stand(), { hx: -0.02, n: 2 }), FEET, [], 3),
     chinTuck: rep('side', w(stand(), { hx: 0.075, n: -8 }), w(stand(), { hx: -0.02, n: 2 }), FEET, [], 3),
     wallAngel: rep('front', angel(62, 82), angel(-25, 92), FEET, [{ k: 'wallBack', x0: -0.75, x1: 0.75, h: 2.05 }], 4),
     proneY: rep('side', prone(2, fk(0), 180), prone(17, fk(26), 188, { n: 6 }), [], [], 3),
