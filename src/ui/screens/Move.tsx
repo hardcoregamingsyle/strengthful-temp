@@ -12,7 +12,7 @@ import { Finish } from './move/Finish';
 import { CSS } from './move/style';
 import { FIT, useGap, within } from './move/gap';
 
-const KIND: Record<ActivityKind, string> = { walk: 'Walk', run: 'Run', cycle: 'Ride', hike: 'Hike' };
+const KIND: Record<ActivityKind, string> = { walk: 'Walk', jog: 'Jog', run: 'Run', cycle: 'Ride', hike: 'Hike' };
 const SAMPLES: [SimKind, string][] = [['walk', 'Walk'], ['run', 'Run'], ['cycle', 'Cycle'], ['car', 'Car'], ['bus', 'Bus'], ['shake', 'Shaking phone']];
 const WEEK_GOAL = 150;
 const readGps = () => { try { return localStorage.getItem('sf-gps') !== '0'; } catch { return true; } };

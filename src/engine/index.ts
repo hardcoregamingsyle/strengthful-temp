@@ -5,4 +5,5 @@ export type { FeatureInput } from './net';
 export {
   initBrain, predictMax, applySet, applyMove, snapshot, nextUnlock, strengthScore, weeklySets, dayLoad,
 } from './brain';
+export { muscleScores, assessmentTests, applyTest } from './muscles';
 export { planSession, adaptMidSession, swapStep } from './planner';

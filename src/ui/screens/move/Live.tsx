@@ -8,7 +8,7 @@ import { HoldStop } from './HoldStop';
 import { useGap, within } from './gap';
 
 const NAME: Record<MotionLabel, string> = {
-  walk: 'Walking', run: 'Running', cycle: 'Cycling', hike: 'Hiking', still: 'Standing still',
+  walk: 'Walking', jog: 'Jogging', run: 'Running', cycle: 'Cycling', hike: 'Hiking', still: 'Standing still',
   vehicle: 'Nice try. That is a car', shake: 'Nice try. That is shaking', unsure: 'Finding your rhythm',
 };
 

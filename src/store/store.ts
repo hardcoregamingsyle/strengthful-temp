@@ -13,7 +13,7 @@ export type Route =
   | { name: 'workout' } | { name: 'rewards' }
   | { name: 'ladder'; pattern: Pattern }
   | { name: 'posture' } | { name: 'science' } | { name: 'shop' }
-  | { name: 'dare' };
+  | { name: 'dare' } | { name: 'assess' };
 
 /** A workout in progress. Persisted, so closing the app mid-set loses nothing. */
 export interface ActiveSession {
@@ -57,6 +57,8 @@ interface AppState {
   settings: Settings;
   prefs: PlanPrefs;
   active: ActiveSession | null;
+  /** the "getting to know you" check is done or skipped */
+  assessed: boolean;
   /** dare that arrived through a link and has not been answered */
   incoming: Dare | null;
   reel: RewardReel | null;
@@ -77,6 +79,10 @@ interface AppState {
   endSession: () => void;
   saveMove: (m: Omit<MoveLog, 'id' | 'xp'>) => void;
   saveScan: (s: PostureScan) => void;
+  /** a movement the app noticed by itself: banked without leaving the current screen */
+  autoMove: (m: Omit<MoveLog, 'id' | 'xp'>) => void;
+  recordTest: (exerciseId: string, value: number) => void;
+  finishAssessment: () => void;
   openChest: () => { kind: ChestKind; reward: ChestReward } | null;
   claimQuest: (id: string) => RewardEvent[];
   equip: (id: string) => void;
@@ -119,6 +125,7 @@ export const useApp = create<AppState>()(
       settings: DEFAULT_SETTINGS,
       prefs: { minutes: 15, energy: 3, focus: null },
       active: null,
+      assessed: false,
       incoming: null,
       reel: null,
       route: { name: 'home' },
@@ -145,7 +152,7 @@ export const useApp = create<AppState>()(
         const brain = engine.snapshot(engine.initBrain(profile, assessment, now), now);
         const g = game.tick(game.initGame(now), { profile, now }).game;
         set({
-          profile, assessment, brain, game: g,
+          profile, assessment, brain, game: g, assessed: false,
           prefs: { minutes: profile.minutes, energy: 3, focus: null },
           route: { name: 'home' },
         });
@@ -230,6 +237,21 @@ export const useApp = create<AppState>()(
         });
       },
 
+      autoMove: (m) => {
+        const s = get();
+        if (!s.profile || !s.brain) return;
+        // the same stretch of time is never banked twice
+        if (s.moves.some((x) => m.startedAt < x.endedAt && m.endedAt > x.startedAt)) return;
+        const now = Date.now();
+        const move: MoveLog = { ...m, id: uid(), xp: game.moveXp(m) };
+        const brain = engine.snapshot(engine.applyMove(s.brain, move), now);
+        const r = game.finishMove(s.game, move, { profile: s.profile, now });
+        set({ brain, game: r.game, moves: [...s.moves, move] });
+      },
+
+      recordTest: (exerciseId, value) => { const b = get().brain; if (b) set({ brain: engine.applyTest(b, exerciseId, value, Date.now()) }); },
+      finishAssessment: () => { const b = get().brain; set({ assessed: true, brain: b ? engine.snapshot(b, Date.now()) : b, route: { name: 'home' } }); },
+
       saveScan: (scan) => set((s) => ({ scans: [...s.scans, scan] })),
 
       openChest: () => {
@@ -245,8 +267,8 @@ export const useApp = create<AppState>()(
       receiveDare: (incoming) => set({ incoming }),
 
       exportData: () => {
-        const { profile, assessment, brain, game: g, sessions, moves, scans, settings, prefs } = get();
-        return JSON.stringify({ app: 'strengthful', v: 1, profile, assessment, brain, game: g, sessions, moves, scans, settings, prefs });
+        const { profile, assessment, brain, game: g, sessions, moves, scans, settings, prefs, assessed } = get();
+        return JSON.stringify({ app: 'strengthful', v: 1, assessed, profile, assessment, brain, game: g, sessions, moves, scans, settings, prefs });
       },
       importData: (json) => {
         try {
@@ -254,7 +276,7 @@ export const useApp = create<AppState>()(
           if (d?.app !== 'strengthful' || !d.profile || !d.brain || !d.game || !Array.isArray(d.sessions)) return false;
           set({
             profile: d.profile, assessment: d.assessment ?? null, brain: d.brain, game: d.game, sessions: d.sessions,
-            moves: d.moves ?? [], scans: d.scans ?? [], settings: { ...DEFAULT_SETTINGS, ...d.settings },
+            moves: d.moves ?? [], scans: d.scans ?? [], assessed: !!d.assessed, settings: { ...DEFAULT_SETTINGS, ...d.settings },
             prefs: d.prefs ?? { minutes: 15, energy: 3, focus: null }, active: null, reel: null, route: { name: 'home' },
           });
           return true;
@@ -262,7 +284,7 @@ export const useApp = create<AppState>()(
       },
       resetAll: () => set({
         profile: null, assessment: null, brain: null, game: game.initGame(Date.now()), sessions: [], moves: [], scans: [],
-        settings: DEFAULT_SETTINGS, prefs: { minutes: 15, energy: 3, focus: null }, active: null, incoming: null, reel: null,
+        settings: DEFAULT_SETTINGS, prefs: { minutes: 15, energy: 3, focus: null }, active: null, assessed: false, incoming: null, reel: null,
         route: { name: 'home' },
       }),
     }),
@@ -270,7 +292,7 @@ export const useApp = create<AppState>()(
       name: 'strengthful-v1',
       partialize: (s) => ({
         profile: s.profile, assessment: s.assessment, brain: s.brain, game: s.game, sessions: s.sessions, moves: s.moves,
-        scans: s.scans, settings: s.settings, prefs: s.prefs, active: s.active, incoming: s.incoming,
+        scans: s.scans, settings: s.settings, prefs: s.prefs, active: s.active, incoming: s.incoming, assessed: s.assessed,
       }),
     },
   ),

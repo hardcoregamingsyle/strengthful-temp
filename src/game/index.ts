@@ -71,7 +71,7 @@ export const comboNext = (combo: number, quality: number): number =>
 
 export const rollGolden = (rand: number): boolean => rand < 0.04;
 
-const RATE = { walk: 5, run: 10, cycle: 7, hike: 8 } as const;
+const RATE = { walk: 5, jog: 8, run: 10, cycle: 7, hike: 8 } as const;
 export function moveXp(move: Omit<MoveLog, 'id' | 'xp'>): number {
   return Math.round((Math.min(180 * 60, Math.max(0, move.activeSec)) / 60) * RATE[move.kind]);
 }

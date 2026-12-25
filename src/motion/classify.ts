@@ -60,6 +60,7 @@ export function classify(f: MotionFeatures, c: Context): Probs {
     still: 7 * (1 - moving) * (1 - fast),
     walk: walkS * (1 - climbing),
     hike: walkS * climbing,
+    jog: 0,
     run: runS,
     // bike speed plus pedal rhythm; coasting borrows from recent history
     cycle: 8 * inCycleSpeed * Math.max(pedal, c.wasCycling ? 0.75 : 0) * (1 - violent),

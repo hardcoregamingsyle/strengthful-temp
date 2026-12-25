@@ -12,10 +12,12 @@ import { setSound, setSoundPack, sfx, unlockAudio } from './ui/fx/sound';
 import { setVoice } from './ui/fx/voice';
 import { StageLayer, dress } from './ui/stage';
 import { followBars } from './native/bars';
+import { startAuto } from './ui/screens/move/auto';
 
 const Home = lazy(() => import('./ui/screens/Home'));
 const Onboarding = lazy(() => import('./ui/screens/Onboarding'));
 const AuthScreen = lazy(() => import('./auth/AuthScreen'));
+const Assess = lazy(() => import('./ui/screens/Assess'));
 const SCREENS: Record<Route['name'], ComponentType> = {
   home: Home,
   move: lazy(() => import('./ui/screens/Move')),
@@ -28,6 +30,7 @@ const SCREENS: Record<Route['name'], ComponentType> = {
   science: lazy(() => import('./ui/screens/Science')),
   shop: lazy(() => import('./ui/screens/Shop')),
   dare: lazy(() => import('./ui/screens/Dare')),
+  assess: Assess,
 };
 const TABS: { name: 'home' | 'move' | 'body' | 'you'; label: string }[] = [
   { name: 'home', label: 'Today' }, { name: 'move', label: 'Move' }, { name: 'body', label: 'Body' }, { name: 'you', label: 'You' },
@@ -42,7 +45,9 @@ export default function App() {
   const chests = useApp((s) => s.game.chests.length);
   const auth = useAuth((s) => s.status);
   const asked = useAuth((s) => s.asked);
+  const assessed = useApp((s) => s.assessed);
   useEffect(() => followBars(), []);
+  useEffect(() => (profile ? startAuto() : undefined), [!profile]);
 
   useEffect(() => {
     const dare = dareFromLocation(location.hash || location.search);
@@ -78,14 +83,14 @@ export default function App() {
   }, [route.name]);
 
   const needAccount = auth === 'out' && (!!profile || asked) && !(import.meta.env.VITE_TEST === '1' && location.search.includes('noauth'));
-  const View = !profile ? (needAccount ? AuthScreen : Onboarding) : needAccount ? AuthScreen : SCREENS[route.name] ?? Home;
-  const tabs = !!profile && !needAccount && ['home', 'move', 'body', 'you'].includes(route.name);
+  const View = !profile ? (needAccount ? AuthScreen : Onboarding) : needAccount ? AuthScreen : !assessed ? Assess : SCREENS[route.name] ?? Home;
+  const tabs = !!profile && assessed && !needAccount && ['home', 'move', 'body', 'you'].includes(route.name);
 
   return (
     <div className="app">
       <StageLayer />
       <Suspense fallback={<div style={{ minHeight: '100dvh' }} />}>
-        {auth === 'loading' && profile ? <div style={{ minHeight: '100dvh' }} /> : <View key={!profile || needAccount ? 'gate' : route.name + ('pattern' in route ? route.pattern : '')} />}
+        {auth === 'loading' && profile ? <div style={{ minHeight: '100dvh' }} /> : <View key={!profile || needAccount ? 'gate' : !assessed ? 'assess' : route.name + ('pattern' in route ? route.pattern : '')} />}
       </Suspense>
       {tabs && (
         <nav className="tabs" aria-label="Main">

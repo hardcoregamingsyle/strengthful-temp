@@ -11,7 +11,7 @@ import { Frame } from './onboarding/parts';
 import { useTest } from './onboarding/TestStep';
 import { Reveal } from './onboarding/Reveal';
 
-const GOALS: [Goal, string][] = [['strength', 'Get stronger'], ['muscle', 'Build muscle'], ['posture', 'Stand taller'], ['stamina', 'Run longer'], ['energy', 'More energy']];
+const GOALS: [Goal, string][] = [['strength', 'Get stronger'], ['muscle', 'Build muscle'], ['posture', 'Stand taller'], ['stamina', 'Run longer'], ['energy', 'More energy'], ['presence', 'Look intimidating']];
 const GEAR: [Equipment, string][] = [['chair', 'Chair'], ['table', 'Table'], ['wall', 'Wall'], ['bar', 'Pull-up bar'], ['band', 'Resistance band'], ['dumbbell', 'Dumbbell'], ['backpack', 'Backpack']];
 const SORE: [SoreSpot, string][] = [['knee', 'Knee'], ['shoulder', 'Shoulder'], ['wrist', 'Wrist'], ['elbow', 'Elbow'], ['lowerBack', 'Lower back'], ['neck', 'Neck'], ['ankle', 'Ankle']];
 const EXPERIENCE = ['Never really trained', 'Tried it a few times', 'Train now and then', 'Train most weeks', 'Train hard every week'];
@@ -23,7 +23,7 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 /** the statue acts out the last thing you tapped */
 const GOAL_POSE: Record<Goal, Shot> = {
   strength: { pose: 'flex', yaw: 12 }, muscle: { pose: 'flex', yaw: 24, muscles: { chest: 1, shoulders: 1, biceps: 1, abs: 1, quads: 1 } }, posture: { pose: 'proud', yaw: 30 },
-  stamina: { pose: 'run', yaw: 62, pitch: 4, speed: 1 }, energy: { pose: 'squatJump', yaw: 40 },
+  stamina: { pose: 'run', yaw: 62, pitch: 4, speed: 1 }, energy: { pose: 'squatJump', yaw: 40 }, presence: { pose: 'proud', yaw: 8 },
 };
 const GEAR_POSE: Record<Equipment, AnimKey> = { chair: 'dipChair', table: 'rowTable', wall: 'wallSit', bar: 'pullup', band: 'towelCurl', dumbbell: 'towelCurl', backpack: 'rowBackpack' };
 const KINDS: AnimKey[] = ['pushupWall', 'pushupKnee', 'pushup'];

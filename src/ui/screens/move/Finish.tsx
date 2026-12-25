@@ -5,7 +5,7 @@ import { useApp } from '../../../store/store';
 import { reset, type Outing } from './session';
 import { useGap, within } from './gap';
 
-const DID = { walk: 'Walk done', run: 'Run done', cycle: 'Ride done', hike: 'Hike done' };
+const DID = { walk: 'Walk done', jog: 'Jog done', run: 'Run done', cycle: 'Ride done', hike: 'Hike done' };
 
 function Gauge({ name, value, fill, text }: { name: string; value: string; fill: number; text: string }) {
   return (

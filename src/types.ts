@@ -30,7 +30,10 @@ export type Equipment = 'bar' | 'chair' | 'wall' | 'table' | 'band' | 'dumbbell'
 /** Areas the user said hurt. Exercises list what they must be avoided for. */
 export type SoreSpot = 'knee' | 'shoulder' | 'wrist' | 'elbow' | 'lowerBack' | 'neck' | 'ankle';
 
-export type Goal = 'strength' | 'muscle' | 'posture' | 'stamina' | 'energy';
+/** 'presence' = look intimidating; it turns up an emphasis that is otherwise small and unannounced. */
+export type Goal = 'strength' | 'muscle' | 'posture' | 'stamina' | 'energy' | 'presence';
+
+export type Gender = 'man' | 'woman' | 'unsaid';
 
 /* -------------------------------------------------------------- exercises */
 
@@ -117,6 +120,8 @@ export interface Exercise {
 export interface Profile {
   name: string;
   age: number;
+  /** missing on profiles saved before it was asked */
+  gender?: Gender;
   heightCm: number | null;
   weightKg: number | null;
   goals: Goal[];
@@ -162,6 +167,12 @@ export interface AbilityEstimate {
   t: number;
 }
 
+/** How strong and how lasting one muscle is, both on the 0..100 scale. */
+export interface MuscleScore { strength: number; stamina: number; /** uncertainty, points */ sd: number; t: number }
+
+/** What the camera last saw wrong with an exercise, so the plan can react. */
+export interface FormMemory { form: number; fix: string | null; t: number; sets: number }
+
 /** Tiny online-trained neural net, stored as plain numbers so it persists as JSON. */
 export interface NetState {
   sizes: number[];
@@ -184,6 +195,10 @@ export interface BrainState {
   replay: ReplayRow[];
   /** Ability snapshots for charts, at most one per day. */
   history: { t: number; ability: Record<Pattern, number> }[];
+  /** per muscle; missing on older saves, read it through engine.muscleScores */
+  muscles?: Record<Muscle, MuscleScore>;
+  /** by exercise id */
+  form?: Record<string, FormMemory>;
 }
 
 export type Energy = 1 | 2 | 3 | 4 | 5;
@@ -219,6 +234,8 @@ export interface SessionStep {
   features: number[];
   /** Short plain reason, e.g. "Back is freshest today". */
   reason: string;
+  /** One coaching instruction for this set, spoken as it starts, e.g. "Lower for three seconds". */
+  tip?: string;
 }
 
 export interface SessionPlan {
@@ -250,7 +267,10 @@ export interface SetLog {
   /** Reps that passed the form check. */
   cleanReps: number | null;
   effort: Effort | null;
+  /** Only 'camera' is verified. 'tap' and 'timer' are the person's own word. */
   source: 'camera' | 'tap' | 'timer';
+  /** most common form fix the camera asked for */
+  fix?: string | null;
   predictedMax: number;
   features: number[];
 }
@@ -313,6 +333,8 @@ export interface CoachState {
   cueKind: 'setup' | 'fix' | 'good' | null;
   /** Landmark indexes to paint red. */
   badJoints: number[];
+  /** a hold or timed move was broken off: the set is finished */
+  over?: boolean;
 }
 
 export interface SetSummary {
@@ -346,7 +368,7 @@ export interface PostureScan {
 
 /* ----------------------------------------------------------------- motion */
 
-export type ActivityKind = 'walk' | 'run' | 'cycle' | 'hike';
+export type ActivityKind = 'walk' | 'jog' | 'run' | 'cycle' | 'hike';
 /** What the classifier can say about a window; only ActivityKind earns XP. */
 export type MotionLabel = ActivityKind | 'still' | 'vehicle' | 'shake' | 'unsure';
 

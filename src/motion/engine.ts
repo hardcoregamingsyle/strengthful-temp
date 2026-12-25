@@ -65,7 +65,7 @@ export class MotionEngine {
   private climbRef: number | null = null;
   private activeSec = 0;
   private rejectedSec = 0;
-  private kindSec: Record<ActivityKind, number> = { walk: 0, run: 0, cycle: 0, hike: 0 };
+  private kindSec: Record<ActivityKind, number> = { walk: 0, jog: 0, run: 0, cycle: 0, hike: 0 };
   private cadences: number[] = [];
   private bounces: number[] = [];
   private lastCycle = -1e15;

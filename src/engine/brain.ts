@@ -107,13 +107,13 @@ export function applySet(brain: BrainState, log: SetLog): BrainState {
 export function applyMove(brain: BrainState, move: MoveLog): BrainState {
   const min = move.activeSec / 60;
   if (min <= 0) return brain;
-  const rate = { walk: 0.4, hike: 0.9, cycle: 1, run: 1.5 }[move.kind];
+  const rate = { walk: 0.4, hike: 0.9, cycle: 1, jog: 1.2, run: 1.5 }[move.kind];
   const load = Math.min(45, min * rate);
   const next: BrainState = {
     ...brain,
     ...addFatigue(brain, move.endedAt, { heart: load, calves: load * 0.5, quads: load * (move.kind === 'cycle' ? 0.7 : 0.4) }),
   };
-  const cap = { walk: 30, hike: 45, cycle: 60, run: 70 }[move.kind];
+  const cap = { walk: 30, hike: 45, cycle: 60, jog: 62, run: 70 }[move.kind];
   const cur = abilityNow(brain, 'engine', move.endedAt);
   if (min >= 5) {
     const mean = cur < cap ? Math.min(cap, cur + Math.min(1.5, (rate * min) / 30)) : cur;
