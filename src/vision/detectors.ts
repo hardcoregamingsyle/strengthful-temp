@@ -101,7 +101,7 @@ function hangDrop(b: Body, mem: Record<string, number>) {
 }
 
 const pullup: Spec = {
-  need: ['sh', 'wr', 'hip'], short: 'Chin over the bar', minTravel: 0.55, lockout: 'Lock your arms out',
+  need: ['sh', 'wr', 'hip'], short: 'Chin over the bar', minTravel: 0.4, lockout: 'Lock your arms out',
   measure(b, mem) {
     const { sh, wr, hip } = b.s;
     const { share } = hangDrop(b, mem);
@@ -176,10 +176,11 @@ const lunge: Spec = {
   measure(b) {
     const low = Math.max(b.l.an.y, b.r.an.y);
     const hh = (low - b.s.hip.y) / b.L;
+    // read the leg that carries the weight, the one with the lower ankle: the back leg never straightens
+    const front = b.l.an.y >= b.r.an.y ? b.l : b.r;
     return {
       ok: upright(b, 55) && hh > 0.3,
-      // both knees must bend: split, Bulgarian and shrimp squats never straighten the back leg
-      depth: (150 - Math.max(knee(b.l), knee(b.r))) / 55,
+      depth: (150 - knee(front)) / 55,
       travel: hh,
       faults: fault(fromVertical(b.s.sh, b.s.hip) > 30, 'Chest up', SHOULDERS),
     };
@@ -221,12 +222,13 @@ const calf: Spec = {
   measure(b, mem) {
     const raw = (b.l.toe.y - b.l.an.y + b.r.toe.y - b.r.an.y + b.l.toe.y - b.l.heel.y + b.r.toe.y - b.r.heel.y) / 4 / b.L;
     // heels move little, so smooth out camera shake before judging
-    const r = (mem.s = mem.s === undefined ? raw : mem.s + (raw - mem.s) * 0.5);
+    const r = (mem.s = mem.s === undefined ? raw : mem.s + (raw - mem.s) * 0.3);
     mem.n = (mem.n ?? 0) + 1;
     mem.r0 ??= r;
-    mem.r0 += (r - mem.r0) * (mem.n < 12 ? 1 / mem.n : r < mem.r0 ? 0.02 : 0.004);
-    const depth = (r - mem.r0 - 0.01) / 0.075;
-    return { ok: standing(b) && knee(b.s) > 150, depth, travel: depth * 0.2 };
+    // the resting heel height follows downwards quickly, upwards slowly, and never while clearly on the toes
+    mem.r0 += (r - mem.r0) * (mem.n < 12 ? 1 / mem.n : r < mem.r0 ? 0.08 : r - mem.r0 < 0.02 ? 0.004 : 0);
+    const depth = (r - mem.r0 - 0.008) / 0.077;
+    return { ok: standing(b) && knee(b.s) > 150, depth, travel: ((r - mem.r0) / 0.085) * 0.2 };
   },
 };
 

@@ -82,3 +82,86 @@ describe('cheap reps do not count', () => {
     expect(r.cues).toContain('Lock your arms out');
   });
 });
+
+/* Each case below was once counted wrong. Stick figure measured in metres, side view unless said. */
+type P = [number, number];
+type Limbs = { sh: P; el: P; wr: P; hip: P; kn: P; an: P; heel: P; toe: P };
+const joint = (a: P, c: P, l1: number, l2: number, side: 1 | -1): P => {
+  const dx = c[0] - a[0], dy = c[1] - a[1], d = Math.max(Math.abs(l1 - l2) + 1e-4, Math.min(l1 + l2 - 1e-4, Math.hypot(dx, dy)));
+  const at = Math.atan2(dy, dx) + Math.acos(Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)))) * side;
+  return [a[0] + l1 * Math.cos(at), a[1] + l1 * Math.sin(at)];
+};
+function figure(l: Limbs, r: Limbs, farSeen = 0.75): Landmark[] {
+  const lm: Landmark[] = [];
+  const head: P = [l.sh[0], l.sh[1] + 0.2];
+  const put = (i: number, q: P, v: number) => { lm[i] = { x: 0.5 + q[0] / (2.6 * ASPECT), y: 0.5 - (q[1] - 0.95) / 2.6, z: 0, v }; };
+  for (const [s, k, v] of [[l, 0, 0.97], [r, 1, farSeen]] as const) {
+    [head, s.sh, s.el, s.wr, s.hip, s.kn, s.an, s.heel, s.toe].forEach((q, n) => put([7, 11, 13, 15, 23, 25, 27, 29, 31][n]! + k, q, v));
+  }
+  put(0, [head[0] + 0.09, head[1] - 0.02], 0.97);
+  for (let j = 0; j < 33; j++) if (!lm[j]) put(j, head, 0.6);
+  return lm;
+}
+/** [milliseconds, value]: eases from the previous value to this one */
+function track(start: number, keys: [number, number][]) {
+  const total = keys.reduce((s, k) => s + k[0], 0);
+  return { total, at: (ms: number) => { let from = start, t = 0; for (const [d, to] of keys) { if (ms < t + d) return from + ((to - from) * (1 - Math.cos((Math.PI * (ms - t)) / d))) / 2; from = to; t += d; } return from; } };
+}
+function watch(id: string, total: number, pose: (ms: number) => Landmark[]) {
+  const coach = createCoach(EX[id]!);
+  for (let i = 0; i <= (total / 1000) * FPS; i++) coach.update({ t: 1000 + (i * 1000) / FPS, lm: pose((i * 1000) / FPS), aspect: ASPECT });
+  return coach.summary();
+}
+
+/** ankles this far apart, arms hanging */
+function legs(hipY: number, frontX: number, backX: number, backY: number): Landmark[] {
+  const hip: P = [0, hipY], sh: P = [0.01, hipY + 0.5];
+  const leg = (an: P): Limbs => ({ sh, el: [sh[0], sh[1] - 0.3], wr: [sh[0], sh[1] - 0.56], hip, kn: joint(hip, an, 0.43, 0.42, 1), an, heel: [an[0] - 0.05, an[1] - 0.05], toe: [an[0] + 0.15, an[1] - 0.06] });
+  return figure(leg([frontX, 0.08]), leg([backX, backY]));
+}
+/** both heels raised by h metres */
+function tiptoe(h: number): Landmark[] {
+  const hip: P = [0, 0.93 + h], sh: P = [0.01, hip[1] + 0.5], an: P = [h * 0.2, 0.08 + h];
+  const side: Limbs = { sh, el: [sh[0], sh[1] - 0.3], wr: [sh[0] + 0.01, sh[1] - 0.56], hip, kn: joint(hip, an, 0.43, 0.42, 1), an, heel: [-0.05 + h * 0.25, 0.025 + h * 1.2], toe: [0.16, 0.02] };
+  return figure(side, side);
+}
+
+describe('counting mistakes that must stay fixed', () => {
+  it('bouncing at the bottom of a split squat is one rep, not nine', () => {
+    const hip = track(0.92, [[1000, 0.92], [900, 0.58], ...Array.from({ length: 8 }, () => [[500, 0.74], [500, 0.58]] as [number, number][]).flat(), [900, 0.92], [1000, 0.92]]);
+    expect(watch('split-squat', hip.total, (ms) => legs(hip.at(ms), 0.36, -0.55, 0.14)).done).toBeLessThanOrEqual(1);
+  });
+  it('a long-step lunge with a fairly straight back leg is clean', () => {
+    const hip = track(0.92, [[1000, 0.92], ...Array.from({ length: 6 }, () => [[1300, 0.58], [1300, 0.92]] as [number, number][]).flat(), [1000, 0.92]]);
+    const r = watch('split-squat', hip.total, (ms) => legs(hip.at(ms), 0.4, -0.6, 0.14));
+    expect([r.done, r.cleanReps]).toEqual([6, 6]);
+  });
+  it.each([[0.05, 500], [0.08, 3000]])('calf raises %s m high with %s ms at the top all count', (h, top) => {
+    const rise = track(0, [[1500, 0], ...Array.from({ length: 15 }, () => [[1000, h], [top, h], [1000, 0], [600, 0]] as [number, number][]).flat(), [1500, 0]]);
+    const r = watch('calf-raise', rise.total, (ms) => tiptoe(rise.at(ms)));
+    expect(r.done).toBe(15);
+    if (h > 0.07) expect(r.cleanReps).toBe(15);
+  });
+  it('hopping up into a hang is not a negative pull-up', () => {
+    // front view, bar at 2.4 m: stand, raise the hands half way, jump to a dead hang, stay, step down
+    const body = track(0.91, [[2000, 0.91], [600, 0.91], [500, 1.35], [3000, 1.35], [500, 0.91], [2900, 0.91]]);
+    const hands = track(0, [[2000, 0], [600, 0.5], [500, 1], [3000, 1], [500, 1], [900, 0], [2000, 0]]);
+    const pose = (ms: number) => {
+      const y = body.at(ms), up = hands.at(ms), shY = y + 0.5;
+      const side = (s: 1 | -1): Limbs => {
+        const low: P = [s * 0.24, shY - 0.55], level: P = [s * 0.3, shY + 0.02], bar: P = [s * 0.3, Math.min(2.4, shY + 0.55)];
+        const [from, to, u] = up < 0.5 ? [low, level, up * 2] : [level, bar, up * 2 - 1];
+        const sh: P = [s * 0.19, shY], wr: P = [from[0] + (to[0] - from[0]) * u, from[1] + (to[1] - from[1]) * u], hip: P = [s * 0.1, y];
+        const one = joint(sh, wr, 0.3, 0.26, 1), two = joint(sh, wr, 0.3, 0.26, -1), an: P = [s * 0.11, y < 0.93 ? 0.08 : y - 0.83];
+        return { sh, el: one[0] * s > two[0] * s ? one : two, wr, hip, kn: [s * 0.11, (y + an[1]) / 2], an, heel: [an[0], an[1] - 0.05], toe: [an[0] + s * 0.03, an[1] - 0.07] };
+      };
+      const lm = figure(side(1), side(-1), 0.97);
+      // the bar is higher than the other scenes, so frame it from further back
+      return lm.map((l) => ({ ...l, x: 0.5 + ((l.x - 0.5) * 2.6) / 3, y: 0.5 - (((0.5 - l.y) * 2.6 + 0.95 - 1.35) / 3) }));
+    };
+    expect(watch('negative-pullup', body.total, pose).done).toBe(0);
+  });
+  it('a push-up stopped a little short of straight still counts', () => {
+    expect(count('pushup', synth('pushup'), [[1000, 0, 0], [1300, 0, 1], ...Array.from({ length: 4 }, () => [[1300, 1, 0.3], [1300, 0.3, 1]] as Seg[]).flat(), [1300, 1, 0], [1000, 0, 0]]).done).toBe(5);
+  });
+});

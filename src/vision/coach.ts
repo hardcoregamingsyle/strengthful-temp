@@ -11,6 +11,8 @@ interface Rep {
   drift: number; anchor: P | null; frames: number; faults: Map<string, number>;
   /** sit-to-stand: the rep that starts from the chair */
   seated?: boolean;
+  /** negative pull-up: the rep that starts with the hands already up */
+  fromTop?: boolean;
   /** when the body first got back near the start */
   backAt?: number;
 }
@@ -21,7 +23,8 @@ export function createCoach(ex: Exercise): FormCoach {
   const hold = ex.mode === 'hold';
   const det = ex.camera?.detector ?? 'squat';
   // push, pull and bridge moves must come nearly all the way back, or pumping at one end would count
-  const home = ['pushup', 'pike', 'dip', 'row', 'pullup', 'bridge'].includes(det) ? 0.3 : 0.45;
+  // a scap pull is tiny, so it has to come back further still
+  const home = det === 'hang' ? 0.2 : ['pushup', 'pike', 'dip', 'row', 'pullup', 'bridge'].includes(det) ? 0.35 : 0.45;
   const filter = new PoseFilter();
   const listeners: ((r: RepEvent) => void)[] = [];
 
@@ -44,13 +47,15 @@ export function createCoach(ex: Exercise): FormCoach {
     cue = text; cueKind = kind; cueAt = t;
   };
 
-  function finish(t: number, r: Rep) {
+  function finish(t: number, r: Rep, travel: number) {
     const dur = t - r.start;
     if (dur < (spec.minRepMs ?? 450)) return;
+    // hopping up into the hang is not a negative: the hips must end well below the top
+    if (r.fromTop && spec.minTravel !== undefined && travel - r.min < spec.minTravel) return;
     // an honest try that fell short gets told why
     if (r.peak < 0.45 || (spec.minTravel !== undefined && r.max - r.min < spec.minTravel)) { if (r.peak >= 0.35) say(t, spec.short, 'fix'); return; }
     // a dip keeps the hands still; standing curls do not
-    if (r.drift > (det === 'dip' ? 0.2 : 0.55)) return;
+    if (r.drift > (det === 'dip' ? 0.25 : 0.55)) return;
     const rom = clamp(r.peak);
     const align = [...r.faults].filter(([, n]) => n / r.frames > 0.25).map(([m]) => m);
     const locked = !spec.lockout || r.low <= 0.14;
@@ -60,7 +65,7 @@ export function createCoach(ex: Exercise): FormCoach {
     faults.push(...align.filter((m) => !faults.includes(m)));
     if (!locked) faults.push(spec.lockout!);
     if (fast) faults.push('Slow down');
-    const quality = Math.round(45 * rom + (align.length || (det === 'pullup' && rom < 0.9) ? 0 : 35) + (fast ? 0 : 10) + (locked ? 10 : 0));
+    const quality = Math.round(45 * rom + (align.length || (det === 'pullup' && rom < 0.85) ? 0 : 35) + (fast ? 0 : 10) + (locked ? 10 : 0));
     const ev: RepEvent = { index: ++reps, quality, clean: quality >= 70 && rom >= 0.85, rom, durationMs: dur, faults };
     if (ev.clean) clean++;
     events.push(ev);
@@ -80,7 +85,10 @@ export function createCoach(ex: Exercise): FormCoach {
     if (ex.id === 'pushup-onearm') {
       // the working arm is the one whose hand is lower, not the one seen best
       const y = (k: 'l' | 'r', p: keyof Side) => pts[SIDE_IDX[k][p]].y;
-      if (y(other, 'wr') > y(side, 'wr') + 0.2 * dist(pts[SIDE_IDX[side].sh], pts[SIDE_IDX[side].hip])) side = other;
+      if (y(other, 'wr') > y(side, 'wr') + 0.2 * dist(pts[SIDE_IDX[side].sh], pts[SIDE_IDX[side].hip])) {
+        // whatever the other arm started is not a rep
+        side = other; rep = null; armed = false;
+      }
     } else if (score(other) > score(side) + 0.6) side = other;
     // one-arm chin-up: only the hand on the bar matters
     const grip: 'l' | 'r' | null = ex.id === 'chinup-onearm' ? (pts[SIDE_IDX.l.wr].y <= pts[SIDE_IDX.r.wr].y ? 'l' : 'r') : null;
@@ -139,7 +147,7 @@ export function createCoach(ex: Exercise): FormCoach {
       // negative pull-ups start at the top the same way
       if (!armed && (ex.id === 'sit-to-stand' || ex.id === 'negative-pullup') && d > 0.8) {
         armed = true;
-        rep = { start: t, peak: 1, low: 1, lowAt: 0, min: travel, max: travel, drift: 0, anchor: null, frames: 1, faults: new Map(), seated: ex.id === 'sit-to-stand' };
+        rep = { start: t, peak: 1, low: 1, lowAt: 0, min: travel, max: travel, drift: 0, anchor: null, frames: 1, faults: new Map(), seated: ex.id === 'sit-to-stand', fromTop: ex.id === 'negative-pullup' };
         if (rep.seated) phase = 'ready';
         return;
       }
@@ -175,7 +183,7 @@ export function createCoach(ex: Exercise): FormCoach {
     if (back) {
       const r = rep;
       rep = null; topT = t; topTravel = travel; topAnchor = m.anchor ?? null; phase = 'ready';
-      finish(t, r);
+      finish(t, r, travel);
     }
   }
 
