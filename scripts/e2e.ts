@@ -100,9 +100,10 @@ await p.getByRole('alert').waitFor(); check(/wrong/i.test(await p.getByRole('ale
 await p.locator('input[name=password]').fill('test-pass-123'); await btn(p, 'Sign in').click();
 await p.getByRole('navigation', { name: 'Main' }).waitFor(); check((await store(p, 's.sessions.length')) === 1, 'signing in again keeps the progress');
 
-/* 4. Google */
+/* 4. Google. One 3D page at a time: the test machine draws it without a graphics card */
+await p.context().close();
 const g = await open(); watch(g, 'google');
-await g.goto(`${BASE}/?dev=home&seed=week3`); await g.getByText('Continue with Google').waitFor();
+await g.goto(`${BASE}/?dev=home&seed=week3`); await g.getByText('Continue with Google').waitFor({ timeout: 90000 });
 const [pop] = await Promise.all([g.waitForEvent('popup'), g.getByText('Continue with Google').click()]);
 await pop.waitForLoadState(); await pop.getByText('Add new account').click(); await pop.getByText('Auto-generate user information').click();
 await pop.getByRole('button', { name: /sign in with google/i }).click();
@@ -110,6 +111,7 @@ await g.getByRole('slider', { name: 'Minutes today' }).waitFor({ state: 'attache
 check(await g.evaluate(() => true), 'Google sign-in reaches the home screen');
 
 /* 5. Small phone and a dare link */
+await g.context().close();
 const s = await open({ width: 340, height: 640 }); watch(s, 'small');
 for (const r of ['home', 'workout', 'body', 'you', 'move', 'shop', 'science', 'dare&incoming=1', 'ladder']) {
   await s.goto(`${BASE}/?dev=${r}&seed=strong&noauth=1`); await s.waitForTimeout(700);

@@ -56,6 +56,35 @@ jobs:
             shots
             *.log
 
+  camera:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        move: [pushup, squat]
+    env:
+      VITE_TEST: '1'
+      VITE_FIREBASE_CONFIG: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - run: npm run wasm
+      - run: curl -sfL -o public/models/pose_landmarker_lite.task https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+      - run: npx vite build
+      - name: Film a drawn athlete, show it to the camera coach, compare the count
+        run: |
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort > preview.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:4173 > /dev/null && break; sleep 1; done
+          npx tsx scripts/camera-check.ts http://127.0.0.1:4173 camera ${{ matrix.move }} 5 3
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: camera-${{ matrix.move }}
+          path: camera/*.png
+
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 25
