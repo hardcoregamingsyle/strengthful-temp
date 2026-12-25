@@ -21,7 +21,7 @@ const svg = (ph: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="640"
 ${parts(e.anim, poseAt(e.anim, ph)).map((p) => `<path d="${p.d}" style="fill:${p.fill};stroke:${p.stroke ?? 'none'}" stroke-width="${p.sw ?? 0.007}" opacity="${p.opacity ?? 1}"/>`).join('')}</svg>`;
 
 const args = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', ...(process.env.CI ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : ['--use-angle=d3d11'])];
-const LEAD = 16; // seconds of standing still while the model loads
+const LEAD = +(process.env.LEAD ?? 30); // seconds of standing still while the model loads (slow on test machines)
 const b0 = await chromium.launch({ channel: 'chrome' });
 const p0 = await b0.newPage({ viewport: { width: 640, height: 480 } });
 await p0.setContent(`<style>:root{${Object.entries(css).map(([k, v]) => `${k}:${v}`).join(';')}}body{margin:0}</style><div id=a></div>`);
@@ -43,15 +43,19 @@ await page.getByRole('button', { name: /camera/i }).first().click({ timeout: 150
 const go = page.getByRole('button', { name: /^(start|go)/i });
 if (await go.count().catch(() => 0)) await go.first().click({ timeout: 1500 }).catch(() => {});
 let max = 0, first = 0; const t0 = Date.now();
-const cues = new Set<string>();
+const cues = new Set<string>(), timeline: string[] = [];
+let second = -1, deepest = -1; // one entry per second: state/deepest depth seen
 while (Date.now() - t0 < (LEAD + reps * sec + 7) * 1000) {
-  const s = await page.evaluate(() => ({ n: document.querySelector('.wk-giant')?.textContent ?? '', cue: document.querySelector('[aria-live=polite] .cast')?.textContent ?? '', all: document.body.innerText.slice(0, 90) })).catch(() => ({ n: '', cue: '', all: '' }));
+  const s = await page.evaluate(() => ({ depth: Number(document.querySelector('.wk-meter')?.getAttribute('aria-valuenow') ?? -1), go: document.querySelector('.cast.pop.center')?.textContent ?? '', n: document.querySelector('.wk-giant')?.textContent ?? '', cue: document.querySelector('[aria-live=polite] .cast')?.textContent ?? '', all: document.body.innerText.slice(0, 90) })).catch(() => ({ depth: -1, go: '', n: '', cue: '', all: '' }));
   const n = parseInt(s.n) || 0; if (s.cue) cues.add(s.cue);
+  const at = Math.floor((Date.now() - t0) / 1000); deepest = Math.max(deepest, s.depth);
+  if (at !== second) { timeline.push(`${at}:${s.depth < 0 ? 'load' : s.go ? 'go' + s.go : n}/${deepest}`); second = at; deepest = -1; }
   if (n > max) { max = n; if (!first) first = Date.now(); if (n === 2) await page.screenshot({ path: `${out}/${id}-live.png` }); }
   if (/how did that feel|how was/i.test(s.all)) break;
   await page.waitForTimeout(250);
 }
 await page.screenshot({ path: `${out}/${id}-end.png` });
 await b.close();
+console.log('timeline ' + timeline.join(' '));
 console.log(JSON.stringify({ exercise: id, trueReps: reps, counted: max, cues: [...cues].slice(0, 10) }));
 process.exit(Math.abs(max - reps) <= 1 ? 0 : 1);
