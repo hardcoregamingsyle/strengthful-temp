@@ -56,6 +56,13 @@ async function train(p: Page) {
   return -1;
 }
 
+process.on('uncaughtException', async (e) => {
+  console.error('STUCK', String(e.message).slice(0, 900));
+  for (const c of b.contexts()) for (const q of c.pages()) { console.error((await q.evaluate(() => document.body.innerText).catch(() => '')).slice(0, 400)); await shot(q, 'stuck').catch(() => {}); }
+  if (problems.length) console.error('PROBLEMS\n' + problems.join('\n'));
+  process.exit(1);
+});
+
 /* 1. New person: onboarding, email account, a whole session, rewards */
 const p = await open(); watch(p, 'main');
 await onboard(p, 'Alex');
@@ -81,7 +88,7 @@ check(Number(await store(p, 's.game.xp')) > 40, 'XP was banked');
 await p.waitForTimeout(600); await shot(p, 'home-after');
 
 /* 2. Every main screen opens */
-for (const t of ['Move', 'Body', 'You']) { await p.getByRole('navigation').getByRole('button', { name: t }).click(); await p.waitForTimeout(900); await shot(p, t.toLowerCase()); }
+for (const t of ['Move', 'Body', 'You']) { await p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: t }).click(); await p.waitForTimeout(900); await shot(p, t.toLowerCase()); }
 const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); check(wide <= 0, 'no sideways scroll');
 
 /* 3. Sign out, wrong password, sign back in with everything still there */
@@ -91,7 +98,7 @@ await btn(p, 'I already have an account').click();
 await p.locator('input[type=email]').fill(mail); await p.locator('input[name=password]').fill('wrong-pass'); await btn(p, 'Sign in').click();
 await p.getByRole('alert').waitFor(); check(/wrong/i.test(await p.getByRole('alert').innerText()), 'a wrong password is explained');
 await p.locator('input[name=password]').fill('test-pass-123'); await btn(p, 'Sign in').click();
-await p.getByRole('navigation').waitFor(); check((await store(p, 's.sessions.length')) === 1, 'signing in again keeps the progress');
+await p.getByRole('navigation', { name: 'Main' }).waitFor(); check((await store(p, 's.sessions.length')) === 1, 'signing in again keeps the progress');
 
 /* 4. Google */
 const g = await open(); watch(g, 'google');

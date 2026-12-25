@@ -193,7 +193,7 @@ export class Stage {
 
   /** a solid box that cracks along uneven cuts */
   private block(kind: 'steel' | 'chrome' | 'gold'): T.Group {
-    const g = new T.Group(), [c, r] = ({ steel: ['#8d949e', 0.38], chrome: ['#e6ecf3', 0.07], gold: ['#f0ae35', 0.17] } as const)[kind], m = new T.MeshStandardMaterial({ color: c, roughness: r, metalness: 1 });
+    const g = new T.Group(), [c, r] = ({ steel: ['#aab2bd', 0.42], chrome: ['#e6ecf3', 0.07], gold: ['#f0ae35', 0.17] } as const)[kind], m = new T.MeshStandardMaterial({ color: c, roughness: r, metalness: kind === 'steel' ? 0.55 : 1 });
     let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), cut = (n: number) => { const a = [0]; for (let i = 1; i < n; i++) a.push(i / n + (rnd() - 0.5) * 0.17); a.push(1); return a.map((v) => (v - 0.5) * 0.9); };
     this.bits = []; const X = cut(4), Y = cut(4), Z = cut(3);
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 3; k++) {
@@ -229,6 +229,12 @@ export class Stage {
       else if (p.k === 'table') box(pose === 'rowTable' ? 1.1 : 0.9, pose === 'rowTable' ? 0.05 : p.h, p.x1 - p.x0, [0, pose === 'rowTable' ? p.h : p.h / 2, (p.x0 + p.x1) / 2]);
       else if (p.k === 'bar') { if (pose === 'dip') for (const s of [-1, 1]) rod(1.0, 0.02, [s * 0.25, p.y, 0.03], 'z'); else rod(p.x1 - p.x0 + 0.3, 0.0165, [0, p.y, 0.02], 'x'); }
       else if (p.k === 'rig') rod(1.5, 0.0165, [0, p.y, p.to], 'x');
+      else if (p.k === 'backpack') {
+        const bag = new T.Group(), put = (o: T.Object3D) => { bag.add(o); return o; };
+        put(box(0.30, 0.38, 0.17, [0, -0.29, 0])); put(box(0.23, 0.17, 0.06, [0, -0.36, 0.10])); const strap = put(add(new T.TorusGeometry(0.055, 0.011, 8, 24, Math.PI), [0, -0.10, 0], dark)); strap.scale.y = 1.7;
+        g.add(bag); g.userData.held = [{ o: bag, of: 'hands' }];
+      }
+      else if (p.k === 'towel') { const cloth = new T.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.95 }); g.userData.held = [0, 1].map((side) => ({ o: add(new T.CylinderGeometry(0.016, 0.022, 1, 10), [0, 0, 0], cloth), of: side })); }
       else if (p.k === 'post') rod(0.7, 0.025, [0, 0.05, p.x - 0.35], 'x');
     }
     if (pose === 'rowTable') box(1.1, 0.72, 0.07, [0, 0.36, -0.52]);
@@ -278,7 +284,17 @@ export class Stage {
     /* key light from the camera's upper left, rim from behind on the right */
     const k = a - 0.85, r = a + 2.45; this.key.target.position.set(c.x, 0.7, c.z); this.key.position.set(c.x + Math.sin(k) * 3.4, 5.0, c.z + Math.cos(k) * 3.4); this.rim.target.position.set(c.x, 0.9, c.z); this.rim.position.set(c.x + Math.sin(r) * 4, 2.6, c.z + Math.cos(r) * 4);
   }
-  private write(m: Moment) { solveBones(m, this.dq); const q = this.u.uDQ!.value as T.Vector4[]; for (let i = 0; i < NB * 2; i++) q[i]!.fromArray(this.dq, i * 4); }
+  /** a bag hangs from both hands, a towel runs from each hand to the front foot */
+  private hold(hands: [V3, V3], feet: [V3, V3]) {
+    const held = this.set.userData.held as { o: T.Object3D; of: 'hands' | number }[] | undefined; if (!held) return;
+    const foot = feet[0][2] > feet[1][2] ? feet[0] : feet[1];
+    for (const h of held) {
+      if (h.of === 'hands') { h.o.position.set((hands[0][0] + hands[1][0]) / 2, (hands[0][1] + hands[1][1]) / 2, (hands[0][2] + hands[1][2]) / 2); continue; }
+      const a = new T.Vector3(...hands[h.of as 0 | 1]), b = new T.Vector3(foot[0] + (h.of ? -0.04 : 0.04), Math.max(0.03, foot[1] - 0.06), foot[2] + 0.06), d = b.clone().sub(a);
+      h.o.position.copy(a).addScaledVector(d, 0.5); h.o.scale.set(1, d.length(), 1); h.o.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize());
+    }
+  }
+  private write(m: Moment) { const s = solveBones(m, this.dq); this.hold(s.hands, s.feet); const q = this.u.uDQ!.value as T.Vector4[]; for (let i = 0; i < NB * 2; i++) q[i]!.fromArray(this.dq, i * 4); }
 
   private at(): Moment {
     const s = this.shot, span = isStatue(s.pose) ? 1 : ANIMS[s.pose].dur, t = s.beat !== undefined ? Math.min(0.999, (this.clock - this.beatAt) / Math.min(1.5, span * 0.45)) * span : s.still !== undefined ? s.still * span : this.phase, m = moment(s.pose, t, this.posture), k = this.from ? (this.clock - this.mixAt) / 0.62 : 1;

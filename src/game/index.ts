@@ -208,7 +208,8 @@ export function finishSession(
   const prior = h.today.strengthMin;
   h.today.strengthMin += minutes;
   const capped = prior >= 75;
-  const counts = minutes >= 1;
+  // One honest set is enough to keep the day: a minute on the clock, or half a minute of real work done quickly.
+  const counts = minutes >= 1 || work >= 0.5;
 
   // The player's running total includes combos and golden reps; never trust it above the possible maximum.
   const computed = sets.reduce((a, s) => a + setXp(s, 0), 0);
