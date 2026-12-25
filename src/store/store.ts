@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
   Assessment, BrainState, PainNote, ChestKind, ChestReward, Dare, Energy, GameState, MoveLog, Pattern, PlanRequest,
-  PostureScan, Profile, RewardEvent, SessionLog, SessionPlan, SetLog, Settings,
+  PostureScan, Profile, RewardEvent, SessionLog, SessionPlan, SetLog, Settings, SoreSpot,
 } from '../types';
 import { PATTERNS } from '../types';
 import * as engine from '../engine';
@@ -62,6 +62,8 @@ interface AppState {
   /** dare that arrived through a link and has not been answered */
   incoming: Dare | null;
   reel: RewardReel | null;
+  /** rewards earned by movement the app noticed by itself, not yet shown to the person */
+  unseen: RewardEvent[];
   route: Route;
 
   go: (r: Route) => void;
@@ -85,6 +87,10 @@ interface AppState {
   recordTest: (exerciseId: string, value: number, checked?: boolean) => void;
   /** remember a pain and rework what is left of the lesson */
   reportPain: (note: Omit<PainNote, 't'>) => void;
+  /** it is gone, or a doctor cleared it (the only way a tingling note ends) */
+  clearPain: (spot: SoreSpot) => void;
+  /** the rewards in `unseen` have been shown */
+  seen: () => void;
   finishAssessment: () => void;
   openChest: () => { kind: ChestKind; reward: ChestReward } | null;
   claimQuest: (id: string) => RewardEvent[];
@@ -113,6 +119,25 @@ export function planRequest(s: Pick<AppState, 'prefs' | 'profile' | 'settings'>)
   };
 }
 
+/** Today's hidden lesson, so the quests only ask for what it holds. */
+function lessonToday(profile: Profile, brain: BrainState, sessions: SessionLog[], moves: MoveLog[], scans: PostureScan[], req: PlanRequest) {
+  return game.lessonSets(engine.planSession(brain, engine.withScan(profile, scans, req.now), sessions, moves, req).steps);
+}
+
+/** Older saves held an age. Nothing uses it, so it is not kept. */
+function ageless<T extends Profile | null | undefined>(profile: T): T {
+  if (!profile || !('age' in profile)) return profile;
+  const { age: _age, ...rest } = profile as Profile & { age?: unknown };
+  return rest as T;
+}
+
+/** A save as it comes off the phone or out of a backup: no age, old history made small. */
+function tidy<T extends Partial<Pick<AppState, 'profile' | 'game' | 'sessions' | 'moves'>>>(d: T): T {
+  const out: T = { ...d, ...(d.profile ? { profile: ageless(d.profile) } : {}) };
+  if (!d.game || !Array.isArray(d.sessions)) return out;
+  try { return { ...out, ...game.compact(d.game, d.sessions, d.moves ?? [], Date.now()) }; } catch { return out; }
+}
+
 const DEFAULT_SETTINGS: Settings = { sound: true, voice: true, haptics: true, reminders: true, quiet: false, calm: false };
 
 export const useApp = create<AppState>()(
@@ -131,32 +156,37 @@ export const useApp = create<AppState>()(
       assessed: false,
       incoming: null,
       reel: null,
+      unseen: [],
       route: { name: 'home' },
 
       go: (route) => { set({ route }); window.scrollTo(0, 0); },
 
       /** Called on every open and when the app returns to the foreground. */
       open: () => {
-        const { profile, game: g, brain, sessions, settings } = get();
+        const s = get();
+        const { profile, game: g, brain, sessions, moves, scans, settings } = s;
         if (!profile || !brain) return;
         const now = Date.now();
-        const r = game.tick(g, { profile, now });
+        const lesson = g.quests.day === game.dayKey(now) ? undefined : lessonToday(profile, brain, sessions, moves, scans, planRequest(s));
+        const r = game.tick(g, { profile, now, lesson });
         set({ game: r.game, brain: engine.snapshot(brain, now) });
-        if (settings.reminders) void game.syncReminders(game.reminderPlan(r.game, profile, sessions, now)).catch(() => {});
-        else void game.syncReminders([]).catch(() => {});
+        const list = game.reminderPlan(r.game, profile, sessions, now, { daily: settings.reminders, sitBreaks: settings.sitBreaks });
+        void game.syncReminders(list).catch(() => {});
       },
 
       setPrefs: (p) => set((s) => ({ prefs: { ...s.prefs, ...p } })),
-      setSettings: (p) => { set((s) => ({ settings: { ...s.settings, ...p } })); if ('reminders' in p) get().open(); },
+      setSettings: (p) => { set((s) => ({ settings: { ...s.settings, ...p } })); if ('reminders' in p || 'sitBreaks' in p) get().open(); },
       updateProfile: (p) => set((s) => (s.profile ? { profile: { ...s.profile, ...p } } : {})),
 
       finishOnboarding: (profile, assessment) => {
         const now = Date.now();
         const brain = engine.snapshot(engine.initBrain(profile, assessment, now), now);
-        const g = game.tick(game.initGame(now), { profile, now }).game;
+        const prefs: PlanPrefs = { minutes: profile.minutes, energy: 3, focus: null };
+        const lesson = lessonToday(profile, brain, [], [], [], planRequest({ prefs, profile, settings: get().settings }));
+        const g = game.tick(game.initGame(now), { profile, now, lesson }).game;
         set({
           profile, assessment, brain, game: g, assessed: false,
-          prefs: { minutes: profile.minutes, energy: 3, focus: null },
+          prefs,
           route: { name: 'home' },
         });
       },
@@ -164,13 +194,16 @@ export const useApp = create<AppState>()(
       makePlan: () => {
         const s = get();
         if (!s.profile || !s.brain) return null;
-        return engine.planSession(s.brain, s.profile, s.sessions, s.moves, planRequest(s));
+        const req = planRequest(s);
+        return engine.planSession(s.brain, engine.withScan(s.profile, s.scans, req.now), s.sessions, s.moves, req);
       },
 
-      startSession: (plan, dare = null) => set({
+      startSession: (plan, dare = null) => set((s) => ({
         active: { plan, index: 0, sets: [], startedAt: Date.now(), xp: 0, combo: 0, bestCombo: 0, goldenReps: 0, dare },
         route: { name: 'workout' },
-      }),
+        // a lesson from the coach (not a single move or a dare): keep the sets quest true to it
+        game: !dare && plan.id.startsWith('plan-') && s.game.quests.day === game.dayKey(Date.now()) ? game.fitQuests(s.game, game.lessonSets(plan.steps)) : s.game,
+      })),
 
       recordSet: (log, extra) => {
         const { active, brain } = get();
@@ -193,7 +226,8 @@ export const useApp = create<AppState>()(
         const s = get();
         if (!s.active || !s.brain || !s.profile) return;
         const left = Math.max(3, Math.round((s.active.plan.estSeconds - (Date.now() - s.active.startedAt) / 1000) / 60));
-        const plan = engine.swapStep(s.brain, s.profile, s.active.plan, s.active.index, reason, { ...planRequest(s), minutes: left });
+        const req = { ...planRequest(s), minutes: left };
+        const plan = engine.swapStep(s.brain, engine.withScan(s.profile, s.scans, req.now), s.active.plan, s.active.index, reason, req, s.sessions);
         set({ active: { ...s.active, plan } });
       },
 
@@ -215,8 +249,9 @@ export const useApp = create<AppState>()(
         const brain = engine.snapshot(s.brain, now);
         const banked = r.events.filter((e) => e.type === 'xp').reduce((n, e) => n + (e.type === 'xp' ? e.amount : 0), 0);
         const sessions = [...s.sessions, { ...log, xp: banked || log.xp }];
+        const small = game.compact(r.game, sessions, s.moves, now);
         set({
-          game: r.game, brain, sessions, active: null, route: { name: 'rewards' },
+          game: small.game, brain, sessions: small.sessions, moves: small.moves, active: null, route: { name: 'rewards' },
           incoming: a.dare ? null : s.incoming,
           reel: {
             kind: 'session', title: a.plan.title, events: r.events, xp: banked, session: log, move: null,
@@ -231,11 +266,12 @@ export const useApp = create<AppState>()(
         const now = Date.now();
         const move: MoveLog = { ...m, id: uid(), xp: game.moveXp(m) };
         const before = abilities(s.brain, now);
-        const brain = engine.snapshot(engine.applyMove(s.brain, move), now);
+        const brain = engine.snapshot(engine.applyMove(s.brain, move, now), now);
         const after = abilities(brain, now);
         const r = game.finishMove(s.game, move, { profile: s.profile, now });
+        const small = game.compact(r.game, s.sessions, [...s.moves, move], now);
         set({
-          brain, game: r.game, moves: [...s.moves, move], route: { name: 'rewards' },
+          brain, game: small.game, sessions: small.sessions, moves: small.moves, route: { name: 'rewards' },
           reel: { kind: 'move', title: 'Out and moving', events: r.events, xp: move.xp, session: null, move, before, after, scoreBefore: mean(before), scoreAfter: mean(after), dare: null },
         });
       },
@@ -247,9 +283,10 @@ export const useApp = create<AppState>()(
         if (s.moves.some((x) => m.startedAt < x.endedAt && m.endedAt > x.startedAt)) return;
         const now = Date.now();
         const move: MoveLog = { ...m, id: uid(), xp: game.moveXp(m) };
-        const brain = engine.snapshot(engine.applyMove(s.brain, move), now);
+        const brain = engine.snapshot(engine.applyMove(s.brain, move, now), now);
         const r = game.finishMove(s.game, move, { profile: s.profile, now });
-        set({ brain, game: r.game, moves: [...s.moves, move] });
+        const small = game.compact(r.game, s.sessions, [...s.moves, move], now);
+        set({ brain, game: small.game, sessions: small.sessions, moves: small.moves, unseen: [...s.unseen, ...r.events].slice(-30) });
       },
 
       recordTest: (exerciseId, value, checked = true) => { const b = get().brain; if (b) set({ brain: engine.applyTest(b, exerciseId, value, Date.now(), checked) }); },
@@ -257,10 +294,12 @@ export const useApp = create<AppState>()(
         const s = get();
         if (!s.profile || !s.brain) return;
         const full: PainNote = { ...note, t: Date.now() };
-        const profile = { ...s.profile, pain: [...(s.profile.pain ?? []).filter((p) => p.spot !== full.spot), full] };
-        const active = s.active ? { ...s.active, plan: engine.applyPain(s.brain, profile, s.active.plan, s.active.index, full, planRequest({ ...s, profile })) } : s.active;
+        const profile = { ...s.profile, pain: engine.addPain(s.profile.pain, full) };
+        const active = s.active ? { ...s.active, plan: engine.applyPain(s.brain, profile, s.active.plan, s.active.index, full, planRequest({ ...s, profile }), s.sessions) } : s.active;
         set({ profile, active });
       },
+      clearPain: (spot) => set((s) => (s.profile ? { profile: { ...s.profile, pain: (s.profile.pain ?? []).filter((p) => p.spot !== spot) } } : {})),
+      seen: () => set({ unseen: [] }),
       finishAssessment: () => { const b = get().brain; set({ assessed: true, brain: b ? engine.snapshot(b, Date.now()) : b, route: { name: 'home' } }); },
 
       saveScan: (scan) => set((s) => ({ scans: [...s.scans, scan] })),
@@ -285,17 +324,17 @@ export const useApp = create<AppState>()(
         try {
           const d = JSON.parse(json);
           if (d?.app !== 'strengthful' || !d.profile || !d.brain || !d.game || !Array.isArray(d.sessions)) return false;
-          set({
-            profile: d.profile, assessment: d.assessment ?? null, brain: d.brain, game: d.game, sessions: d.sessions,
-            moves: d.moves ?? [], scans: d.scans ?? [], assessed: !!d.assessed, settings: { ...DEFAULT_SETTINGS, ...d.settings },
-            prefs: d.prefs ?? { minutes: 15, energy: 3, focus: null }, active: null, reel: null, route: { name: 'home' },
-          });
+          set(tidy({
+            profile: d.profile as Profile, assessment: d.assessment ?? null, brain: d.brain, game: d.game as GameState, sessions: d.sessions as SessionLog[],
+            moves: (d.moves ?? []) as MoveLog[], scans: d.scans ?? [], assessed: !!d.assessed, settings: { ...DEFAULT_SETTINGS, ...d.settings },
+            prefs: d.prefs ?? { minutes: 15, energy: 3, focus: null }, active: null, reel: null, unseen: [], route: { name: 'home' } as Route,
+          }));
           return true;
         } catch { return false; }
       },
       resetAll: () => set({
         profile: null, assessment: null, brain: null, game: game.initGame(Date.now()), sessions: [], moves: [], scans: [],
-        settings: DEFAULT_SETTINGS, prefs: { minutes: 15, energy: 3, focus: null }, active: null, assessed: false, incoming: null, reel: null,
+        settings: DEFAULT_SETTINGS, prefs: { minutes: 15, energy: 3, focus: null }, active: null, assessed: false, incoming: null, reel: null, unseen: [],
         route: { name: 'home' },
       }),
     }),
@@ -303,8 +342,9 @@ export const useApp = create<AppState>()(
       name: 'strengthful-v1',
       partialize: (s) => ({
         profile: s.profile, assessment: s.assessment, brain: s.brain, game: s.game, sessions: s.sessions, moves: s.moves,
-        scans: s.scans, settings: s.settings, prefs: s.prefs, active: s.active, incoming: s.incoming, assessed: s.assessed,
+        scans: s.scans, settings: s.settings, prefs: s.prefs, active: s.active, incoming: s.incoming, assessed: s.assessed, unseen: s.unseen,
       }),
+      merge: (saved, current) => ({ ...current, ...tidy((saved ?? {}) as Partial<AppState>) }),
     },
   ),
 );

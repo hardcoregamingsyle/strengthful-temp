@@ -95,7 +95,7 @@ export const TRAINING_CARDS: ScienceCard[] = [
   {
     id: 'safe-youth',
     title: 'Strength training and growing bodies',
-    mechanic: 'Puts technique first and does not ask young users to test maximum lifts.',
+    mechanic: 'Puts technique first and keeps the loads light until your form is steady.',
     finding: 'The American Academy of Pediatrics says supervised strength training with light loads and more reps does not harm growth plates. Unsupervised training can cause injury.',
     source: 'American Academy of Pediatrics, HealthyChildren.org',
     url: 'https://www.healthychildren.org/English/healthy-living/sports/Pages/Strength-Training.aspx',

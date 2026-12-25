@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Btn, Segmented, Slider } from '../../components/kit';
 import type { Draft } from './draft';
 import { Frame } from './parts';
-import { HEIGHT, WEIGHT, feet, fromInches, fromLb, startHeight, startWeight, toInches, toLb } from './units';
+import { HEIGHT, START, WEIGHT, feet, fromInches, fromLb, toInches, toLb } from './units';
 
 type Step = { d: Draft; set: (p: Partial<Draft>) => void; next: () => void; frame: { done: number; total: number; back?: () => void } };
 
@@ -16,7 +16,7 @@ const FEET_CSS = `
 `;
 
 export function HeightStep({ d, set, next, frame }: Step) {
-  const cm = d.heightCm ?? startHeight(d.age), ft = d.heightUnit === 'ft', [f, i] = feet(cm);
+  const cm = d.heightCm ?? START.cm, ft = d.heightUnit === 'ft', [f, i] = feet(cm);
   return (
     <Frame {...frame} title="How tall are you?" sub="It tells me how far each of your steps takes you." scene={{ pose: 'stand', yaw: 10, spin: true }}
       /* feet and inches stand on either side of the statue, or it would hide the second number */
@@ -35,7 +35,7 @@ export function HeightStep({ d, set, next, frame }: Step) {
 
 /** Weight stays small on screen: it is a fact for the maths, never a headline. */
 export function WeightStep({ d, set, next, frame }: Step): ReactNode {
-  const kg = d.weightKg ?? startWeight(d.age), lb = d.weightUnit === 'lb', shown = lb ? toLb(kg) : Math.round(kg), unit = d.weightUnit;
+  const kg = d.weightKg ?? START.kg, lb = d.weightUnit === 'lb', shown = lb ? toLb(kg) : Math.round(kg), unit = d.weightUnit;
   return (
     <Frame {...frame} title="How much do you weigh?" sub="Your own body is the weight you lift here. You can skip this." scene={{ pose: 'squat', yaw: 52, spin: true }}
       footer={<>

@@ -6,6 +6,7 @@
   "android": { "allowMixedContent": false, "useLegacyBridge": true },
   "plugins": {
     "LocalNotifications": { "smallIcon": "ic_stat_plate", "iconColor": "#E4532A" },
-    "SystemBars": { "insetsHandling": "disable" }
+    "SystemBars": { "insetsHandling": "disable" },
+    "SocialLogin": { "providers": { "google": true, "facebook": false, "apple": false, "twitter": false } }
   }
 }

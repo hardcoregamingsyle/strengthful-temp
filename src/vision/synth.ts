@@ -11,10 +11,12 @@ export interface SynthOpts {
   tilt?: number; scale?: number; dropout?: number; cheat?: boolean; seed?: number; repMs?: number;
   /** exercise id, for movements that look different from their detector's usual one */
   variant?: string;
+  /** head lifts: after the practice the head rests this share of a lift higher than it began */
+  rest?: number;
 }
 
 type Limb = { el: P; wr: P; kn: P; an: P; heel: P; toe: P };
-interface Pose { sh: P; hip: P; head: P; l: Limb; r: Limb; front?: boolean }
+interface Pose { sh: P; hip: P; head: P; l: Limb; r: Limb; front?: boolean; nose?: P }
 
 const UA = 0.62, FA = 0.56, TH = 0.85, SN = 0.82;
 const pt = (x: number, y: number): P => ({ x, y });
@@ -78,7 +80,48 @@ function frontPose(o: { hipY: number; wr: P; feet: number; elSide?: 1 | -1; knee
   return { sh, hip, head: pt(0, sh.y + 0.35), l: { ...arm(1), ...leg(1, o.kneeL ?? 0) }, r: { ...arm(-1), ...leg(-1, o.kneeR ?? 0) }, front: true };
 }
 
+/**
+ * Lying (or leaning back at `lean` degrees), knees bent, hands on the tummy. `p` is how far the head is up:
+ * it turns about the base of the neck and the chin comes in, a few centimetres in all. The faults are the ways
+ * of not doing it: the whole chest comes up, a shrug, hands on the head, chin poking out, no chin tuck, lifting
+ * far too high, only nodding with the head still resting, or resting with the face turned to the phone and then
+ * turning it back up, which moves the nose and ear without lifting anything.
+ */
+function headLift(p: number, fault: string, lean: number): Pose {
+  const hip = pt(0, 0.15), up = 180 - lean;
+  const trunk = up - (fault === 'situp' ? 32 * p : 0);
+  const sh = add(add(hip, dir(trunk, 1)), dir(up, fault === 'shrug' ? 0.13 * p : 0));
+  const turn = (fault === 'high' ? 36 : fault === 'nod' || fault === 'roll' ? 0 : fault === 'shrug' || fault === 'situp' ? 3 : 12.5) * p;
+  const tuck = (fault === 'chin' ? -16 : fault === 'notuck' ? 0 : fault === 'roll' ? 10 : 14) * p;
+  // turned 30 degrees towards the camera the near ear is lower and the nose a little lower than face up
+  const rolled = fault === 'roll' ? 1 - p : 0;
+  const low = (q: P, by: number) => add(q, dir(trunk - 90, -by * rolled));
+  const ear = low(add(sh, dir(trunk - 8 - turn, 0.33)), 0.075);
+  const nose = low(add(add(sh, dir(trunk - 8 - turn, 0.33)), dir(trunk - 98.5 - turn - tuck, 0.2)), 0.027);
+  const held = fault === 'hands' && p > 0;
+  const wr = held ? add(ear, pt(0.04, -0.05)) : add(add(hip, dir(up, 0.38)), dir(up - 90, 0.16));
+  const an = pt(1.05, 0.12);
+  const arm: Limb = { el: held ? add(ear, pt(0.02, 0.07)) : add(hip, dir(up, 0.7)), wr, kn: ik(hip, an, TH, SN, 1), an, ...flatFoot(an) };
+  return { ...sidePose(sh, hip, arm, arm, ear), nose };
+}
+
+/* A person following the coach: still, a practice lift, head down, then the set. Times in ms. */
+const NECK_PRACTICE = 8000, NECK_WORK = 14500, NECK_REP = 7000;
+const ease = (a: number, b: number, v: number) => (1 - Math.cos(Math.PI * clamp((v - a) / (b - a)))) / 2;
+
+/** How far the head is up at `ms`: the practice lift, then one long hold or slow reps. */
+function neckAt(ms: number, hold: boolean, reps: number, fault: string): number {
+  if (ms < NECK_WORK) return ease(NECK_PRACTICE, NECK_PRACTICE + 800, ms) * (1 - ease(NECK_PRACTICE + 3300, NECK_PRACTICE + 4100, ms));
+  const u = ms - NECK_WORK;
+  if (hold) return ease(0, 800, u);
+  const len = fault === 'fast' ? 2400 : NECK_REP, k = Math.floor(u / len);
+  if (k >= reps) return 0;
+  const v = u - k * len;
+  return fault === 'fast' ? ease(0, 300, v) * (1 - ease(900, 1200, v)) : ease(0, 1000, v) * (1 - ease(4000, 5500, v));
+}
+
 const BUILD: Record<Detector, (c: Ctx) => Pose> = {
+  necklift: ({ p, fault }) => headLift(p, fault, 0),
   pushup: ({ p, fault }) => {
     const e = lerp(170, 78, p), feet = pt(-2.2, 0.15);
     const h = span(UA, FA, e);
@@ -210,6 +253,7 @@ const BUILD: Record<Detector, (c: Ctx) => Pose> = {
 
 /** Exercises whose shape differs from the rest of their detector family. */
 const VARIANT: Record<string, (c: Ctx) => Pose> = {
+  'neck-recline': ({ p, fault }) => headLift(p, fault, 45),
   'pushup-wall': ({ p }) => {
     const an = pt(0, 0.12), wr = pt(1.82, 2.66), x = wr.x - span(UA, FA, lerp(170, 78, p));
     const sh = pt(x, an.y + Math.sqrt(2.65 * 2.65 - x * x));
@@ -254,7 +298,11 @@ const ALT: Detector[] = ['highknee', 'climber'];
 export function synthFrames(detector: Detector, o: SynthOpts = {}): PoseFrame[] {
   const fps = o.fps ?? 30, aspect = 4 / 3, noise = o.noise ?? 0, drop = o.dropout ?? 0;
   const fault = o.fault ?? '';
-  const scale = 0.18 * (o.scale ?? 1);
+  const neck = detector === 'necklift';
+  // which of the two a neck move is: by its name, else by what was asked for
+  const neckHold = o.variant ? o.variant !== 'neck-lift' : o.seconds !== undefined && o.reps === undefined;
+  // lying down, the person is filmed from closer than someone standing
+  const scale = (neck ? 0.36 : 0.18) * (o.scale ?? 1);
   let seed = (o.seed ?? 7) >>> 0;
   const rnd = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
@@ -262,12 +310,20 @@ export function synthFrames(detector: Detector, o: SynthOpts = {}): PoseFrame[] 
   const still = (detector === 'hang' || detector === 'superman') && o.reps === undefined && o.seconds !== undefined;
   const isHold = still || HOLD.includes(detector), alt = ALT.includes(detector);
   const repMs = fault === 'fast' ? 850 : (o.repMs ?? (alt ? 800 : detector === 'burpee' ? 3200 : 2600));
-  const rom = o.rom ?? (fault === 'shallow' || fault === 'chin' ? 0.65 : 1);
+  const rom = o.rom ?? (fault === 'shallow' || (fault === 'chin' && detector !== 'necklift') ? 0.65 : 1);
   const reps = o.reps ?? 5;
   const lead = isHold && !alt ? 0 : 1000;
-  const total = isHold ? (o.seconds ?? 10) * 1000 : reps * repMs + lead + 1200;
+  const total = neck ? NECK_WORK + (neckHold ? 800 + (o.seconds ?? 10) * 1000 + 500 : reps * (fault === 'fast' ? 2400 : NECK_REP) + 1500)
+    : isHold ? (o.seconds ?? 10) * 1000 : reps * repMs + lead + 1200;
 
   const poseAt = (ms: number): Pose => {
+    if (neck && !o.cheat) {
+      // a fault shows in the set itself, never in the practice lift. A turned head is there from the start
+      const bad = ms >= NECK_WORK || fault === 'roll' ? fault : '';
+      const floor = ms > NECK_PRACTICE + 3500 ? o.rest ?? 0 : 0;
+      const up = floor + (1 - floor) * neckAt(ms, neckHold, reps, fault) * (ms >= NECK_WORK ? rom : 1);
+      return (VARIANT[o.variant ?? ''] ?? BUILD.necklift)({ p: up, k: 0, fault: bad });
+    }
     let p = 0, k = 0;
     const u = (ms - lead) / repMs;
     if (u >= 0 && (isHold || u < reps)) {
@@ -316,7 +372,7 @@ export function synthFrames(detector: Detector, o: SynthOpts = {}): PoseFrame[] 
       put(ids.sh, q.sh, v, sx); put(ids.hip, q.hip, v, hx); put(ids.ear, q.head, v, sx * 0.3);
       for (const part of ['el', 'wr', 'kn', 'an', 'heel', 'toe'] as const) put(ids[part], limbs[part], v, dx);
     }
-    put(LM.nose, q.front ? q.head : add(q.head, pt(0.16, -0.05)), 0.97);
+    put(LM.nose, q.nose ?? (q.front ? q.head : add(q.head, pt(0.16, -0.05))), 0.97);
     for (let j = 0; j < 33; j++) {
       if (!lm[j]) put(j, j < 11 ? q.head : j < 23 ? (j % 2 ? q.l.wr : q.r.wr) : q.hip, 0.6);
     }

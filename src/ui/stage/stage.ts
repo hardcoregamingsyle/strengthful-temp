@@ -225,6 +225,7 @@ export class Stage {
       if (p.k === 'wall') { const b = p.side === -1; box(1.5, 2.1, 0.12, [0, 1.05, p.x + (b ? -0.075 : 0.105)]); }
       else if (p.k === 'wallBack') box(1.7, 2.1, 0.12, [0, 1.05, -0.215]);
       else if (p.k === 'door') { for (const s of [-1, 1]) box(0.10, 2.1, 0.16, [s * (p.x + 0.06), 1.05, -0.12]); box(1.24, 0.10, 0.16, [0, 2.13, -0.12]); }
+      else if (p.k === 'chair' && p.soft) add(new RoundedBoxGeometry(0.42, p.h, p.w * 0.8, 6, p.w * 0.35), [0, p.h / 2, p.x + p.w * 0.6]);
       else if (p.k === 'chair') box(0.52, p.h, p.w, [0, p.h / 2, p.x + p.w / 2]);
       else if (p.k === 'table') box(pose === 'rowTable' ? 1.1 : 0.9, pose === 'rowTable' ? 0.05 : p.h, p.x1 - p.x0, [0, pose === 'rowTable' ? p.h : p.h / 2, (p.x0 + p.x1) / 2]);
       else if (p.k === 'bar') { if (pose === 'dip') for (const s of [-1, 1]) rod(1.0, 0.02, [s * 0.25, p.y, 0.03], 'z'); else rod(p.x1 - p.x0 + 0.3, 0.0165, [0, p.y, 0.02], 'x'); }

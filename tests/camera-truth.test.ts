@@ -18,7 +18,9 @@ function demo(anim: AnimKey) {
       const set = (i: number, p: ArrayLike<number>) => { out[i + k] = [p[0]! + dx, p[1]!, v]; };
       set(7, q.head); set(11, arm.s); set(13, arm.e); set(15, arm.h); set(23, leg.h); set(25, leg.k); set(27, leg.a); set(29, heel); set(31, leg.t);
     }
-    out[0] = [q.head[0] + 0.09, q.head[1] - 0.02, 0.97];
+    // the face turns with the head where a move is made of exactly that
+    const face = anim.startsWith('neck') ? ((q.neckAngle - 90) * Math.PI) / 180 : 0;
+    out[0] = [q.head[0] + 0.09 * Math.cos(face) + 0.02 * Math.sin(face), q.head[1] + 0.09 * Math.sin(face) - 0.02 * Math.cos(face), 0.97];
     for (let j = 0; j < 33; j++) out[j] ??= [q.head[0], q.head[1], 0.6];
     return out;
   };
@@ -60,12 +62,17 @@ describe('the app counts its own demonstration', () => {
       // the archer demo is drawn from the front but filmed from the side
       if (!e.camera || e.mode !== 'reps' || !e.anim || e.id === 'pushup-archer') continue;
       const anim = e.anim as AnimKey;
-      // a two-sided demo is back in the middle half way through its loop
-      const sides = Math.abs(poseAt(anim, 0.5).armL.h[0] - poseAt(anim, 0).armL.h[0]) + Math.abs(poseAt(anim, 0.5).hip[1] - poseAt(anim, 0).hip[1]) + Math.abs(poseAt(anim, 0.5).legL.a[0] - poseAt(anim, 0).legL.a[0]) < 0.01;
+      const neck = e.camera.detector === 'necklift';
+      // a two-sided demo is back in the middle half way through its loop. The head lift rests there too, but has one side
+      const sides = !neck && Math.abs(poseAt(anim, 0.5).armL.h[0] - poseAt(anim, 0).armL.h[0]) + Math.abs(poseAt(anim, 0.5).hip[1] - poseAt(anim, 0).hip[1]) + Math.abs(poseAt(anim, 0.5).legL.a[0] - poseAt(anim, 0).legL.a[0]) < 0.01;
       const want = sides ? 10 : 5;
       // these two loops begin at the hard end of the move, a person begins at the easy end
       const pose = demo(anim), from = e.id === 'leg-raise' || e.id === 'wall-angel' ? 0.5 : 0;
-      const n = count(e.id, (p) => pose((p + from) % 1), [[1000, 0, 0], ...Array.from({ length: 5 }, () => [3600, 0, 1, 'linear'] as Seg), [1500, 1, 1]]).done;
+      // a head lift is measured from stillness, shown once as practice, and is slow
+      const loop = (ms: number): Seg => [ms, 0, 1, 'linear'];
+      const n = count(e.id, (p) => pose((p + from) % 1), neck
+        ? [[7000, 0, 0], loop(8000), [2000, 1, 1], ...Array.from({ length: 5 }, () => loop(8000)), [1500, 1, 1]]
+        : [[1000, 0, 0], ...Array.from({ length: 5 }, () => loop(3600)), [1500, 1, 1]]).done;
       if (n !== want) wrong.push(`${e.id} ${n} of ${want}`);
     }
     expect(wrong).toEqual([]);
@@ -523,4 +530,113 @@ describe('honest sets are not refused', () => {
     expect(r.overAt).toBeNull();
     expect(r.sum.done).toBeGreaterThanOrEqual(18);
   });
+});
+
+/* ------------------------------------------------------------------ head lifts: a few centimetres, so easy to fake */
+
+const NECK_HOLDS = ['neck-test', 'neck-recline', 'neck-hold'], NECKS = [...NECK_HOLDS, 'neck-lift'];
+const neckSet = (id: string, o: SynthOpts = {}) => clip(id, { ...(id === 'neck-lift' ? { reps: 5 } : { seconds: 20 }), ...o });
+/** everything up to the set itself: lying still, the practice lift, head down again */
+const calibrated = (id: string) => neckSet(id).slice(0, 14 * FPS);
+/** shake that drifts: each point wanders for a second or so instead of jumping every picture */
+function wander(fr: PoseFrame[], size: number, seed = 9): PoseFrame[] {
+  const g = noise(seed), at = Array.from({ length: 66 }, () => 0), keep = 0.95, fresh = Math.sqrt(1 - keep * keep);
+  return fr.map((f) => ({ ...f, lm: f.lm.map((l, i) => ({ ...l, x: l.x + (at[2 * i] = at[2 * i]! * keep + g() * size * fresh), y: l.y + (at[2 * i + 1] = at[2 * i + 1]! * keep + g() * size * fresh) })) }));
+}
+const unreadable = (id: string, parts: PoseFrame[][]) => {
+  const coach = createCoach(EX[id]!);
+  let seen = false, i = 0;
+  for (const f of parts.flat()) seen = !!(coach.update({ ...f, t: 1000 + (i++ * 1000) / FPS }) as { unreadable?: boolean }).unreadable || seen;
+  return { done: coach.summary().done, seen };
+};
+
+describe('head lifts', () => {
+  it.each(NECKS)('%s: an honest set counts across shake, tilt, mirroring, distance and gaps', (id) => {
+    const wrong: string[] = [];
+    const cases: SynthOpts[] = [{}, { noise: 0.004 }, { noise: 0.01 }, { tilt: 10 }, { tilt: -10 }, { mirror: true }, { scale: 0.6, noise: 0.004 }, { scale: 1.2 }, { dropout: 0.1 }, { dropout: 0.25 }, { fps: 15, noise: 0.006 }, { fps: 8, noise: 0.006 }];
+    for (const o of cases) {
+      // on the clip's own clock, so a slow camera really is slow
+      const coach = createCoach(EX[id]!);
+      for (const f of neckSet(id, o)) coach.update(f);
+      const done = coach.summary().done;
+      if (id === 'neck-lift' ? done < (o.noise === 0.01 ? 4 : 5) : done < 13 || done > 21) wrong.push(`${JSON.stringify(o)}: ${done}`);
+    }
+    expect(wrong).toEqual([]);
+  }, 60000);
+  it.each(NECKS)('%s: a head that stays down counts nothing, however the picture shakes', (id) => {
+    const down = calibrated(id), rest = down[0]!;
+    for (const jitter of JITTER) expect(play(id, [down, still(rest, 40000, jitter)]).sum.done, `shiver ${jitter}`).toBe(0);
+    for (const size of [0.003, 0.006, 0.012]) expect(play(id, [down, wander(still(rest, 40000), size)]).sum.done, `drift ${size}`).toBe(0);
+    // and nobody who never lifts gets past the practice
+    for (const jitter of JITTER) expect(play(id, [still(rest, 60000, jitter)]).sum.done, `never lifted ${jitter}`).toBe(0);
+  }, 60000);
+  it.each(['situp', 'shrug', 'hands', 'chin', 'nod', 'roll'])('%s counts nothing', (fault) => {
+    for (const id of NECKS) for (const noise of [0, 0.004]) expect(play(id, [neckSet(id, { fault, noise })]).sum.done, `${id} ${noise}`).toBe(0);
+  }, 60000);
+  // a level chin is only told apart on a steady picture: the pose model reads the tuck to a few degrees
+  it('a lift with no chin tuck counts nothing on a steady picture', () => {
+    for (const id of NECKS) for (const noise of [0, 0.002]) expect(play(id, [neckSet(id, { fault: 'notuck', noise })]).sum.done, `${id} ${noise}`).toBe(0);
+  }, 60000);
+  it('hands behind the head are seen by the elbows when the head hides the wrists', () => {
+    for (const id of NECKS) {
+      const hidden = neckSet(id, { fault: 'hands' }).map((f) => ({ ...f, lm: f.lm.map((l, i) => (i === 15 || i === 16 ? { ...l, v: 0.2 } : l)) }));
+      expect(play(id, [hidden]).sum.done, id).toBe(0);
+    }
+  });
+  it.each(NECKS)('%s: a head that comes to rest a little higher after the practice still counts', (id) => {
+    for (const rest of [0.15, 0.3]) expect(play(id, [neckSet(id, { rest })]).sum.done, `${rest}`).toBeGreaterThanOrEqual(id === 'neck-lift' ? 5 : 7);
+  });
+  it('a head that stays half up in the middle of a rep set ends it instead of hanging', () => {
+    const fr = neckSet('neck-lift'), at = (s: number) => fr[Math.round(s * FPS)]!;
+    // two honest reps, then the third lift comes half way down and stays there
+    const r = play('neck-lift', [fr.slice(0, 30 * FPS), still(at(30), 60000)]);
+    expect(r.sum.done).toBe(2);
+    expect(r.overAt).not.toBeNull();
+  });
+  it('a resting picture that is fine is not blamed when no lift comes', () => {
+    const down = calibrated('neck-hold');
+    const said = play('neck-hold', [down.slice(0, 7 * FPS), still(down[0]!, 60000, 0.002)]).said.map((s) => s.cue);
+    expect(said).toContain('I did not see a lift');
+    expect(said).not.toContain('I cannot see this well enough');
+  });
+  it('says what is wrong', () => {
+    const cue = (fault: string) => play('neck-hold', [neckSet('neck-hold', { fault })]).said.map((s) => s.cue);
+    expect(cue('situp')).toContain('Only your head lifts');
+    expect(cue('hands')).toContain('Hands off your head');
+    expect(cue('chin')).toContain('Tuck your chin first');
+    expect(cue('notuck')).toContain('Tuck your chin first');
+    expect(cue('roll')).toContain('Do not turn your head');
+    expect(cue('high')).toContain('A bit lower');
+  });
+  it('lifting far too high stops the clock on holds and spoils the reps', () => {
+    for (const id of NECK_HOLDS) expect(play(id, [neckSet(id, { fault: 'high' })]).sum.done, id).toBe(0);
+    expect(play('neck-lift', [neckSet('neck-lift', { fault: 'high' })]).sum.cleanReps).toBe(0);
+  });
+  it('quick jerks are not reps', () => {
+    expect(play('neck-lift', [neckSet('neck-lift', { fault: 'fast' })]).sum.done).toBe(0);
+  });
+  it('a picture of a lifted head is not a lift: it becomes the resting position', () => {
+    for (const id of NECKS) {
+      const fr = neckSet(id), up = fr[Math.round(17.5 * FPS)]!;
+      for (const jitter of JITTER) expect(play(id, [still(up, 60000, jitter)]).sum.done, `${id} ${jitter}`).toBe(0);
+    }
+  }, 60000);
+  it.each(NECK_HOLDS)('%s: a hold ends when the head goes down, at about the time it did', (id) => {
+    const fr = neckSet(id), r = play(id, [fr.slice(0, 24 * FPS), still(fr[0]!, 8000, 0.003)]);
+    expect(r.sum.done).toBeGreaterThanOrEqual(7);
+    expect(r.sum.done).toBeLessThanOrEqual(10);
+    expect(r.overAt! - 24000).toBeLessThanOrEqual(3000);
+  });
+  it('a bumped phone does not count as holding', () => {
+    const fr = neckSet('neck-hold'), bumped = fr.slice(22 * FPS).map((f) => ({ ...f, lm: f.lm.map((l) => ({ ...l, y: l.y - 0.08 })) }));
+    const r = play('neck-hold', [fr.slice(0, 22 * FPS), bumped]);
+    expect(r.sum.done).toBeLessThanOrEqual(8);
+    expect(r.overAt).not.toBeNull();
+  });
+  it('a picture too shaky to judge a few centimetres says so instead of counting', () => {
+    for (const id of NECKS) {
+      const r = unreadable(id, [neckSet(id, { noise: 0.03 }), neckSet(id, { noise: 0.03 })]);
+      expect([id, r.done, r.seen]).toEqual([id, 0, true]);
+    }
+  }, 60000);
 });

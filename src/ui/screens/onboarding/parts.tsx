@@ -6,12 +6,18 @@ import { Behind, Mega, Pad, useShot, type Shot } from '../../stage';
  * One question. The statue gets exactly the room between the progress bar and the words, whatever the phone,
  * so nothing ever prints over it. `big` stands behind the statue in giant type.
  */
-export function Frame({ done, total, back, title, sub, footer, children, scene, big, tight, onTap, label = 'Setup progress', head }: {
+export function Frame({ done, total, back, title, sub, footer, children, scene, big, tight, onTap, label = 'Setup progress', head, again }: {
   done: number; total: number; back?: () => void; title?: ReactNode; sub?: ReactNode; footer?: ReactNode; children?: ReactNode;
   scene?: Shot; big?: string | number; tight?: boolean; onTap?: () => void; label?: string;
   /** a heading in place of the progress bar, for screens past the last question */
   head?: ReactNode;
+  /** changes when the buttons are swapped for others without a new question */
+  again?: boolean;
 }) {
+  // the second half of a double tap was meant for the screen before: for a moment a new one takes no taps
+  const [deaf, setDeaf] = useState(true), screen = `${done} ${typeof title === 'string' ? title : ''} ${again}`;
+  useLayoutEffect(() => { setDeaf(true); const t = setTimeout(() => setDeaf(false), 350); return () => clearTimeout(t); }, [screen]);
+  const hush = deaf ? ({ pointerEvents: 'none' } as const) : undefined;
   const gap = useRef<HTMLDivElement>(null), [room, setRoom] = useState<[number, number]>([0.08, 0.5]);
   useLayoutEffect(() => {
     const el = gap.current; if (!el) return;
@@ -30,12 +36,12 @@ export function Frame({ done, total, back, title, sub, footer, children, scene, 
       </header>
       {big !== undefined && big !== '' && fits && <Behind><Mega top={room[0] + 0.012} h={tall * 0.86}>{big}</Mega></Behind>}
       <div ref={gap} className={`ob-gap ${tight ? 'tight' : ''}`}><Pad onTap={onTap} /></div>
-      <div className="ob-body slidein">
+      <div className="ob-body slidein" style={hush}>
         {title && <h1 className="cast h1">{title}</h1>}
         {sub && <p>{sub}</p>}
         {children}
       </div>
-      {footer && <footer className="ob-foot">{footer}</footer>}
+      {footer && <footer className="ob-foot" style={hush}>{footer}</footer>}
     </main>
   );
 }
@@ -60,7 +66,9 @@ const CSS = `
 /* the number itself stands behind the statue, so the dial only names the unit */
 .ob-dial .num { display: none; }
 .ob-dial .h3 { font-size: 22px; margin: 0 !important; }
-.ob-check { display: flex; gap: 14px; align-items: center; min-height: 60px; border-radius: 34px; padding: 10px 22px; cursor: pointer; }
-.ob-check input { width: 28px; height: 28px; flex: none; margin: 0; accent-color: var(--ink); }
-@media (max-height: 700px) { .ob .h1 { font-size: 40px; } .ob-body { gap: 11px; } .ob .btn.lg { min-height: 60px; } .ob .choice { min-height: 54px; padding-block: 6px; } .ob .stack { gap: 9px; } .ob-foot { padding-top: 14px; } }
+.ob-tick { padding: 8px 20px 8px 14px; margin-bottom: 4px; }
+.ob-tick > i { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 2px rgb(var(--i) / .5); }
+.ob-tick[aria-checked='true'] > i { background: var(--on); color: var(--ink); box-shadow: none; }
+.ob-tick .h3 { font-size: 16px; }
+@media (max-height: 700px) { .ob .h1 { font-size: 40px; } .ob-body { gap: 11px; } .ob .btn.lg { min-height: 60px; } .ob .choice { min-height: 54px; padding-block: 6px; } .ob .pn-chips { gap: 7px; } .ob .pn-chips .chip, .ob .ob-chips .chip { min-height: 42px; padding-inline: 15px; font-size: 15px; } .ob .stack { gap: 9px; } .ob-foot { padding-top: 14px; } }
 `;

@@ -13,10 +13,11 @@ import java.util.Arrays;
 /**
  * The stored readings, in small numbered files of 20-byte records (time in ms as a double, then x, y, z as
  * floats), so they survive the app being closed. The oldest are dropped at a size and an age limit.
+ * A record whose x is not a number is air pressure instead of movement: y holds it, in hPa.
  */
 final class MotionStore {
     private static final int RECORD = 20;
-    /** one file is a minute at 50 Hz */
+    /** one file is about a minute at 50 Hz */
     private static final int PER_FILE = 3000;
     /** about eleven hours of movement */
     private static final long MAX_BYTES = 40L * 1024 * 1024;

@@ -32,8 +32,9 @@ function Body({ ex }: { ex: Exercise }) {
   const features = engine.defaultFeatures();
   const max = Math.round(engine.predictMax(brain, ex.id, now, features));
   const reach = ex.level <= ability + 12;
-  const sore = (ex.avoidIf ?? []).some((s) => profile.sore.includes(s));
   const missing = ex.equipment.filter((q) => !profile.equipment.includes(q));
+  // pain reports, hurt spots and unmeasured neck steps all count, not only the old sore list
+  const blocked = !missing.length && !engine.moveAllowed(brain, profile, ex.id, now);
   const first = [...ladder(ex.pattern)].reverse().find((e) => e.level <= ability + 12 && e.id !== ex.id);
   const unit = ex.mode === 'hold' ? 'sec' : 'reps';
   const side = ex.unilateral ? ' each side' : '';
@@ -69,8 +70,8 @@ function Body({ ex }: { ex: Exercise }) {
         <span className="dim grow">{unit === 'sec' ? 'seconds' : max === 1 ? 'rep' : 'reps'}{side}. Our guess for your best set today</span>
       </div>
       {missing.length > 0 && <p className="small dim">You need {missing.map((q) => GEAR[q]).join(' and ')} for this one.</p>}
-      {sore ? (
-        <p>You told us a spot hurts that this move loads. Skip it for now and pick another.</p>
+      {blocked ? (
+        <p>Not this one today. Your body is not ready for it, or it loads a spot that hurts. Pick another.</p>
       ) : busy ? (
         <Btn block size="lg" onClick={() => go({ name: 'workout' })}>Finish your open workout</Btn>
       ) : reach ? (

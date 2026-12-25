@@ -164,7 +164,12 @@ const engineBest = (p: Pattern) => Object.values(EX).find((e) => e.pattern === p
 
 /** How the dare went. Kind either way. */
 export function DareResult({ dare, reel }: { dare: Dare; reel: RewardReel }) {
-  const mine = Math.max(0, ...(reel.session?.sets ?? []).filter((s) => s.exerciseId === dare.exerciseId).map((s) => s.done));
+  const tried = (reel.session?.sets ?? []).filter((s) => s.exerciseId === dare.exerciseId);
+  // a dare is not won by tapping: where the move has a camera, only what it saw counts, as one whole set.
+  // a set broken up, or with one side short, is logged without a form score
+  const mine = Math.max(0, ...tried.filter((s) => !EX[s.exerciseId]?.camera || (s.source === 'camera' && s.form !== null)).map((s) => s.done));
+  const broken = !mine && tried.some((s) => s.source === 'camera' && s.done > 0);
+  const byHand = !mine && !broken && tried.some((s) => s.done > 0);
   const from = dare.from.trim() || 'your friend', From = from[0]!.toUpperCase() + from.slice(1), won = mine > dare.score;
   const room = useRoom(); useShot(scene(won ? 'cheer' : 'proud', room));
   useEffect(() => { if (won) { sfx('golden'); buzz('golden'); burst('confetti'); } else sfx('clank'); }, []);
@@ -172,8 +177,8 @@ export function DareResult({ dare, reel }: { dare: Dare; reel: RewardReel }) {
     <>
       <Rise><Mega {...big(room)}>{mine || dare.score}</Mega></Rise><Pad />
       <h2 className="cast h1">{!mine ? 'Dare still open' : won ? 'You took it' : mine === dare.score ? 'Dead level' : `${From} holds it`}</h2>
-      <p className="h3" style={{ margin: '8px 0' }}>{exName(dare.exerciseId)}: you {mine}, {from} {dare.score}</p>
-      <p>{!mine ? 'You skipped that move this time. It will wait.' : won ? `Nicely done. ${From} set a good target.` : mine === dare.score ? 'Same number. One clean rep decides the rematch.' : `Good attempt. You were ${dare.score - mine} short, and you still trained.`}</p>
+      <p className="h3" style={{ margin: '8px 0' }}>{exName(dare.exerciseId)}: {byHand || broken ? '' : `you ${mine}, `}{from} {dare.score}</p>
+      <p>{broken ? 'That set had a stop in it. A dare takes one whole set.' : byHand ? 'You counted that one yourself. Do it with the camera to take the dare.' : !mine ? 'You skipped that move this time. It will wait.' : won ? `Nicely done. ${From} set a good target.` : mine === dare.score ? 'Same number. One clean rep decides the rematch.' : `Good attempt. You were ${dare.score - mine} short, and you still trained.`}</p>
     </>
   );
 }

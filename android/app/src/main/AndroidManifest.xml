@@ -26,7 +26,7 @@
 
         </activity>
 
-        <!-- Notices walks and rides with the screen off. Motion only: no location. -->
+        <!-- Notices walks and rides with the screen off. Motion and air pressure only: no location. -->
         <service
             android:name=".MotionService"
             android:exported="false"
@@ -68,6 +68,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.barometer" android:required="false" />
 
     <!-- Lets the app find the phone's own text-to-speech voice for spoken coaching. -->
     <queries>

@@ -5,6 +5,9 @@ export type { FeatureInput } from './net';
 export {
   initBrain, predictMax, applySet, applyMove, snapshot, nextUnlock, strengthScore, weeklySets, dayLoad,
 } from './brain';
-export { muscleScores, assessmentTests, applyTest } from './muscles';
+export { muscleScores, assessmentTests, applyTest, neckScore, neckMeasured } from './muscles';
+export { neckChoices, neckRetestDue } from './neck';
 export { painState, applyPain, type PainState } from './pain';
-export { planSession, adaptMidSession, swapStep } from './planner';
+export { addPain } from './spots';
+export { withScan } from './posture';
+export { planSession, adaptMidSession, swapStep, moveAllowed, canJump } from './planner';

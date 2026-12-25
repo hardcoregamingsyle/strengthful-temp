@@ -46,4 +46,6 @@ export interface SetResult {
   fix?: string | null;
   /** the camera ended the set because the person stopped */
   over?: boolean;
+  /** "It hurts" broke the set up, or left one side of it short */
+  split?: boolean;
 }

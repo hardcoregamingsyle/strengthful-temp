@@ -8,6 +8,8 @@ export interface RecorderStatus {
   /** false while it waits for the phone to move */
   sampling: boolean;
   sensor: boolean;
+  /** the phone can feel air pressure, so it can tell a hill walk from a flat one */
+  barometer: boolean;
   notifications: boolean;
 }
 
@@ -38,12 +40,22 @@ export function recorder(): Recorder | null {
 
 const view = (b64: string) => { const s = atob(b64), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return new DataView(b.buffer); };
 
-/** 20 bytes a sample: time as a double, then x, y, z as floats. */
-export function decodeMotion(b64: string): MotionSample[] {
+/** Air pressure at one moment, hPa. */
+export interface PressureSample { t: number; hPa: number }
+
+/**
+ * The stored readings are 20 bytes each: time as a double, then x, y, z as floats. They are movement,
+ * except where x is not a number: then y is the air pressure in hPa.
+ */
+function records(b64: string): MotionSample[] {
   const v = view(b64), out: MotionSample[] = [];
   for (let i = 0; i + 20 <= v.byteLength; i += 20) out.push({ t: v.getFloat64(i, true), ax: v.getFloat32(i + 8, true), ay: v.getFloat32(i + 12, true), az: v.getFloat32(i + 16, true) });
   return out;
 }
+
+export const decodeMotion = (b64: string): MotionSample[] => records(b64).filter((r) => !Number.isNaN(r.ax));
+
+export const decodePressure = (b64: string): PressureSample[] => records(b64).filter((r) => Number.isNaN(r.ax)).map((r) => ({ t: r.t, hPa: r.ay }));
 
 /** 48 bytes a fix: time, latitude, longitude, speed, altitude, accuracy as doubles. NaN means unknown. */
 export function decodeGeo(b64: string): GeoSample[] {

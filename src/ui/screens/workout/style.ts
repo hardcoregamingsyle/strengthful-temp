@@ -28,6 +28,7 @@ export const WK_CSS = `
 .wk-giant { font-size: clamp(150px, 52vw, 230px); line-height: .74; text-shadow: 0 2px 30px rgb(0 0 0 / .55); }
 .wk-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
 .wk-shade { background: rgb(12 10 9 / .78); border-radius: 30px; }
+.wk-cam .wk-hurt { background: rgb(12 10 9 / .82); box-shadow: inset 0 0 0 2px rgb(255 255 255 / .4); }
 .wk-meter { position: absolute; right: 16px; top: 22%; bottom: 36%; width: 16px; border-radius: 15px; background: rgb(0 0 0 / .5); box-shadow: 0 0 0 2px rgb(255 255 255 / .5); overflow: hidden; }
 .wk-meter i { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 15px; transition: height .08s linear; }
 .wk-meter.hit i { background: var(--pop); }

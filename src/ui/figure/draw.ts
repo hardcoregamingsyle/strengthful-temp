@@ -116,6 +116,8 @@ function propParts(pr: Prop, p: Pose): Part[] {
     case 'door': return [solid(rect(-pr.x - 0.08, 0, -pr.x, pr.h) + rect(pr.x, 0, pr.x + 0.08, pr.h) + rect(-pr.x - 0.08, pr.h, pr.x + 0.08, pr.h + 0.07), 0.8)];
     case 'chair': {
       const x1 = pr.x + pr.w;
+      // a cushion to lean on: highest under the head, sloping down under the back
+      if (pr.soft) return [solid(blob([[pr.x, 0], [pr.x, pr.h * 0.5], [pr.x, pr.h], [x1 - 0.1, pr.h], [x1, pr.h * 0.88], [x1 + pr.h * 0.78, 0.07], [x1 + pr.h * 0.84, 0], [x1, 0]]), 0.75)];
       let d = rect(pr.x, pr.h - 0.06, x1, pr.h) + rect(pr.x + 0.03, 0, pr.x + 0.075, pr.h - 0.06) + rect(x1 - 0.075, 0, x1 - 0.03, pr.h - 0.06);
       if (pr.back) { const bx = pr.back < 0 ? pr.x : x1 - 0.045; d += rect(bx, pr.h, bx + 0.045, pr.h + 0.45) + rect(bx - 0.01, pr.h + 0.32, bx + 0.055, pr.h + 0.47); }
       return [solid(d)];
@@ -194,7 +196,7 @@ export function viewBoxOf(anim: AnimKey): Box {
     if (pr.k === 'wall') { see(pr.x + (pr.side ?? 1) * 0.09, 0, 0); see(pr.x, 0, 0); }
     if (pr.k === 'wallBack') { see(pr.x0, pr.h, 0); see(pr.x1, 0, 0); }
     if (pr.k === 'door') { see(-pr.x - 0.08, pr.h + 0.07, 0); see(pr.x + 0.08, 0, 0); }
-    if (pr.k === 'chair') { see(pr.x, pr.h + (pr.back ? 0.47 : 0), 0); see(pr.x + pr.w, 0, 0); }
+    if (pr.k === 'chair') { see(pr.x, pr.h + (pr.back ? 0.47 : 0), 0); see(pr.x + pr.w + (pr.soft ? pr.h * 0.84 : 0), 0, 0); }
     if (pr.k === 'table') { see(pr.x0, pr.h, 0); see(pr.x1, 0, 0); }
     if (pr.k === 'bar') { see(pr.x0, pr.y + 0.08, 0); see(pr.x1, 0, 0); }
     if (pr.k === 'rig') see(pr.x, pr.y + 0.03, 0.03);

@@ -1,9 +1,11 @@
 process.env.TZ = 'America/New_York';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as G from '../src/game';
+import { EX } from '../src/data/exercises';
+import { metrics } from '../src/game/achievements';
 import type { GameState, MoveLog, Profile, SessionLog, SetLog } from '../src/types';
 
-const profile: Profile = { name: 'Asha', age: 15, heightCm: null, weightKg: null, goals: ['strength'], equipment: [], sore: [], minutes: 15, daysPerWeek: 4, anchor: 'brush my teeth', remindHour: 18, reason: '', createdAt: new Date(2026, 1, 20, 8).getTime() };
+const profile: Profile = { name: 'Asha', heightCm: null, weightKg: null, goals: ['strength'], equipment: [], sore: [], minutes: 15, daysPerWeek: 4, anchor: 'brush my teeth', remindHour: 18, reason: '', createdAt: new Date(2026, 1, 20, 8).getTime() };
 const ab = { push: 10, pull: 10, legs: 10, core: 10, posture: 10, engine: 10 };
 const set = (o: Partial<SetLog> = {}): SetLog => ({ id: 's', t: 0, exerciseId: 'pushup', block: 'main', target: 10, done: 10, unit: 'reps', form: 90, cleanReps: 8, effort: 2, source: 'camera', predictedMax: 12, features: [], ...o });
 let n = 0;
@@ -183,7 +185,7 @@ describe('quests', () => {
         set({ exerciseId: 'cat-cow' }), set({ exerciseId: 'chin-tuck' }), set({ exerciseId: 'bird-dog' })];
       const s = { ...session(day(i, 7), 35, 0), sets, bestCombo: 12 };
       g = G.finishSession(g, s, { profile, now: day(i, 7), sessions: [], abilityBefore: ab, abilityAfter: ab }).game;
-      g = G.finishMove(g, { id: 'm', startedAt: 0, endedAt: 1, kind: 'walk', steps: 5000, distanceM: 3000, climbM: 0, activeSec: 2400, rejectedSec: 0, avgCadence: 100, usedGps: false, xp: 0 }, { profile, now: day(i, 8) }).game;
+      g = G.finishMove(g, { id: 'm', startedAt: day(i, 8), endedAt: day(i, 9), kind: 'walk', steps: 5000, distanceM: 3000, climbM: 0, activeSec: 2400, rejectedSec: 0, avgCadence: 100, usedGps: false, xp: 0 }, { profile, now: day(i, 8) }).game;
       for (const q of g.quests.list) { expect(q.progress, q.title).toBe(q.goal); g = G.claimQuest(g, q.id).game; }
       expect(G.claimQuest(g, g.quests.list[0]!.id).events).toEqual([]);
     }
@@ -238,4 +240,163 @@ describe('reminders, opener, race, achievements', () => {
     expect(G.planRest(g, '2026-02-21').restDays).toEqual(['2026-02-21']);
     await G.syncReminders([{ at: 1, title: 'a', body: 'b' }]);
   });
+});
+
+const walk = (startedAt: number, o: Partial<MoveLog> = {}): MoveLog => ({ id: `w${n++}`, startedAt, endedAt: startedAt + 1800000, kind: 'walk', steps: 3000, distanceM: 2000, climbM: 0, activeSec: 1500, rejectedSec: 0, avgCadence: 110, usedGps: true, xp: 0, ...o });
+
+describe('only checked work keeps the streak', () => {
+  const finish = (g: GameState, now: number, o: Partial<SetLog>) =>
+    G.finishSession(g, { ...session(now), sets: Array.from({ length: 12 }, () => set(o)) }, { profile, now, sessions: [], abilityBefore: ab, abilityAfter: ab });
+  it('typed numbers earn a little xp but no streak day and no quest', () => {
+    const r = finish(G.initGame(day(0)), day(0), { source: 'tap' });
+    expect([r.game.streak.current, r.game.quests.list.every((q) => q.progress === 0)]).toEqual([0, true]);
+    expect(r.events.some((e) => e.type === 'xp' && e.amount > 0)).toBe(true);
+  });
+  it('a camera set counts, and so does a move no camera can watch', () => {
+    expect(finish(G.initGame(day(0)), day(0), {}).game.streak.current).toBe(1);
+    const blind = Object.values(EX).find((e) => !e.camera)!;
+    expect(finish(G.initGame(day(0)), day(0), { exerciseId: blind.id, source: 'tap' }).game.streak.current).toBe(1);
+  });
+});
+
+describe('walks found later', () => {
+  it('counts for the day it happened and gives a broken streak back', () => {
+    let g = train(G.initGame(day(0)), day(0)).game;
+    g = train(g, day(1)).game;
+    g = { ...g, streak: { ...g.streak, freezes: 0 } };
+    // day 2 looks empty until the walk turns up on day 3
+    g = G.tick(g, { profile: { ...profile, daysPerWeek: 7 }, now: day(3, 9) }).game;
+    const r = G.finishMove(g, walk(day(2, 8)), { profile: { ...profile, daysPerWeek: 7 }, now: day(3, 10) });
+    expect(r.game.streak.current).toBe(3);
+    expect(r.game.xp).toBeGreaterThan(g.xp);
+  });
+  it('judges the days again when several walks arrive at once, oldest first', () => {
+    for (const [daysPerWeek, freezes, away] of [[7, 1, 3], [7, 0, 2], [6, 0, 3], [4, 0, 4]] as const) {
+      const p = { ...profile, daysPerWeek };
+      let g = G.initGame(day(0));
+      for (let d = 0; d < 10; d++) g = G.finishMove(g, walk(day(d, 8)), { profile: p, now: day(d, 10) }).game;
+      g = { ...g, streak: { ...g.streak, freezes } };
+      // the app stays shut while they walk every day
+      const now = day(10 + away, 9);
+      g = G.tick(g, { profile: p, now }).game;
+      for (let d = 10; d < 10 + away; d++) g = G.finishMove(g, walk(day(d, 8)), { profile: p, now }).game;
+      expect([daysPerWeek, away, g.streak.current, g.streak.freezes >= freezes, g.streak.repair]).toEqual([daysPerWeek, away, 10 + away, true, null]);
+    }
+  });
+  it('a very old or broken record changes no streak and never turns totals into nonsense', () => {
+    const g = train(G.initGame(day(20)), day(20)).game;
+    for (const m of [walk(0), walk(NaN), walk(day(60)), walk(day(19), { activeSec: NaN, steps: NaN, distanceM: -5 })]) {
+      const r = G.finishMove(g, m, { profile, now: day(20, 18) });
+      expect(Number.isFinite(r.game.xp)).toBe(true);
+      expect(r.game.streak.current).toBeGreaterThanOrEqual(1);
+      expect(Object.values((r.game as GameState & { habit: { totals: Record<string, number> } }).habit.totals).every((v) => Number.isFinite(v) && v >= 0)).toBe(true);
+    }
+  });
+});
+
+describe('quests follow the hidden lesson', () => {
+  const push = (kind: string) => kind === 'pattern';
+  it('only asks for sets the lesson has', () => {
+    for (let i = 0; i < 30; i++) {
+      const g = G.tick(G.initGame(day(0)), { profile, now: day(i), lesson: { core: 1 } }).game;
+      for (const q of g.quests.list.filter((x) => push(x.kind))) expect([q.pattern, q.goal]).toEqual(['core', 1]);
+      const none = G.tick(G.initGame(day(0)), { profile, now: day(i) }).game;
+      expect(none.quests.list.some((x) => push(x.kind))).toBe(false);
+      expect(none.quests.list.filter((x) => x.kind === 'minutes').length).toBeLessThanOrEqual(1);
+    }
+  });
+  it('moves an untouched sets quest onto the lesson being started', () => {
+    let g = G.initGame(day(0));
+    for (let i = 1; i < 40 && !g.quests.list.some((q) => q.kind === 'pattern'); i++) g = G.tick(g, { profile, now: day(i), lesson: { push: 4 } }).game;
+    const fitted = G.fitQuests(g, { legs: 3 }).quests.list.find((q) => q.kind === 'pattern')!;
+    expect([fitted.pattern, fitted.title]).toEqual(['legs', 'Do 2 leg sets']);
+    expect(G.fitQuests(g, {})).toBe(g);
+  });
+});
+
+describe('sitting breaks', () => {
+  const g = G.initGame(day(0));
+  const plan = (sitBreaks: { everyMin: number; fromHour: number; toHour: number }, p: Profile = profile) => G.reminderPlan(g, p, [], day(0, 0), { daily: false, sitBreaks });
+  it('at most five a day, never at night, whatever is typed in', () => {
+    for (const sit of [{ everyMin: 45, fromHour: 9, toHour: 18 }, { everyMin: 0, fromHour: 0, toHour: 99 }, { everyMin: -20, fromHour: -5, toHour: 24 }]) {
+      const per = new Map<number, number>();
+      for (const r of plan(sit)) {
+        expect(r.title).toBe('Up for 2 minutes?');
+        const d = new Date(r.at);
+        expect(d.getHours()).toBeGreaterThanOrEqual(7);
+        expect(d.getHours()).toBeLessThan(22);
+        per.set(d.getDate(), (per.get(d.getDate()) ?? 0) + 1);
+      }
+      expect(per.size).toBeGreaterThan(0);
+      expect(Math.max(...per.values())).toBeLessThanOrEqual(5);
+    }
+    for (const bad of [{ everyMin: NaN, fromHour: 9, toHour: 18 }, { everyMin: 45, fromHour: 23, toHour: 5 }, {} as never]) expect(plan(bad)).toEqual([]);
+  });
+  it('no chin tucks for a neck that hurts', () => {
+    const bodies = plan({ everyMin: 60, fromHour: 9, toHour: 18 }, { ...profile, sore: ['neck'] }).map((r) => r.body).join(' ');
+    expect(bodies).not.toMatch(/chin/);
+  });
+});
+
+describe('a long history stays small', () => {
+  const sets = (i: number) => Array.from({ length: 24 }, (_, k) => set({
+    id: `plan-${i}-${k}`, exerciseId: ['pushup', 'squat', 'plank', 'row-backpack', 'prone-y', 'march'][k % 6], done: 11 + (k % 3), predictedMax: 14.123456, features: Array.from({ length: 12 }, (_, j) => (j + k) / 7), fix: 'Keep your hips level',
+  }));
+  it('1000 lessons fit in storage with the same totals', () => {
+    const list = Array.from({ length: 1100 }, (_, i) => ({ ...session(day(i)), sets: sets(i) }));
+    const moves = Array.from({ length: 2000 }, (_, i) => walk(day(Math.floor(i / 2), 7 + (i % 2) * 5)));
+    const g = G.initGame(day(0)), now = day(1101);
+    const a = G.compact(g, list, moves, now);
+    expect(JSON.stringify(a).length).toBeLessThan(3_000_000);
+    expect(a.sessions).toHaveLength(1100);
+    expect(a.sessions.slice(-20)).toEqual(list.slice(-20));
+    const sum = (m: MoveLog[]) => m.reduce((t, x) => t + x.steps, 0);
+    expect(sum(a.moves)).toBe(sum(moves));
+    const totals = { moveM: 0, steps: 0 };
+    const before = metrics(g, list, totals), after = metrics(a.game, a.sessions, totals);
+    for (const k of ['sessions', 'cleanReps', 'posture', 'patterns'] as const) expect([k, after[k]]).toEqual([k, before[k]]);
+    const b = G.compact(a.game, a.sessions, a.moves, now);
+    expect([b.game === a.game, b.sessions === a.sessions, b.moves === a.moves]).toEqual([true, true, true]);
+  });
+});
+
+describe('the saved app', () => {
+  const mem = new Map<string, string>();
+  const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+
+  it('keeps no age, reworks a lesson on pain and remembers rewards earned unseen', async () => {
+    vi.stubGlobal('window', { localStorage: storage });
+    vi.stubGlobal('localStorage', storage);
+    const { useApp } = await import('../src/store/store');
+    const app = () => useApp.getState();
+    app().finishOnboarding({ ...profile, createdAt: Date.now() - 1000, equipment: ['wall', 'chair'] }, { pushups: 6, pushupKind: 'full', squats: 20, plankSec: 30, pullups: null, hangSec: null, experience: 1, jogMin: 5 });
+    const plan = app().makePlan()!;
+    app().startSession(plan);
+    const first = plan.steps[0]!;
+    app().recordSet(set({ id: first.id, exerciseId: first.exerciseId, block: first.block, target: first.target, done: first.target }), { xp: 10, combo: 1, bestCombo: 1, golden: 0 });
+    app().reportPain({ spot: 'shoulder', kind: 'sharp', level: 2 });
+    expect(app().profile!.pain).toHaveLength(1);
+    app().endSession();
+    expect(app().sessions).toHaveLength(1);
+    app().clearPain('shoulder');
+    expect(app().profile!.pain).toEqual([]);
+
+    const then = Date.now() - 3 * 86400000;
+    app().autoMove({ startedAt: then, endedAt: then + 1800000, kind: 'walk', steps: 3000, distanceM: 2000, climbM: 0, activeSec: 1500, rejectedSec: 0, avgCadence: 110, usedGps: true });
+    expect(app().unseen.length).toBeGreaterThan(0);
+    app().seen();
+    expect(app().unseen).toEqual([]);
+
+    // an old backup and an old save both lose their age on the way in
+    const backup = JSON.parse(app().exportData());
+    backup.profile.age = 14;
+    expect(app().importData(JSON.stringify(backup))).toBe(true);
+    expect('age' in app().profile!).toBe(false);
+    const saved = JSON.parse(mem.get('strengthful-v1')!);
+    saved.state.profile.age = 14;
+    mem.set('strengthful-v1', JSON.stringify(saved));
+    await useApp.persist.rehydrate();
+    expect('age' in app().profile!).toBe(false);
+    vi.unstubAllGlobals();
+  }, 30000);
 });

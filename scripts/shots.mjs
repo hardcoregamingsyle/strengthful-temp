@@ -1,4 +1,6 @@
-// node scripts/shots.mjs <out.png> <base> name=query[@full|@wait:ms|@w:340|@do:js] ...   many screens in one browser, laid side by side in one picture
+// node scripts/shots.mjs <out.png> <base> name=query[@full|@wait:ms|@w:360|@h:640|@tap:label|@scroll:px|@step:x|@check:x] ...   many screens in one browser, laid side by side in one picture
+//   step:  a sign-up screen (use query "onboarding"): welcome, name, gender, sore, pain:neck, doctor, posture, pushups ...
+//   check: a muscle check screen (use query "assess"): intro, a move id such as neck-test (asks the neck questions first), posture, reveal
 import { chromium } from 'playwright-core';
 import { mkdirSync as slotMk, rmdirSync as slotRm, statSync as slotStat } from 'node:fs';
 
@@ -21,11 +23,27 @@ const one = async (j) => {
   p.on('console', (m) => m.type() === 'error' && console.log(name, 'console:', m.text().slice(0, 260)));
   p.on('pageerror', (e) => console.log(name, 'page error:', e.message.slice(0, 300)));
   try {
+    const step = opt('step'), check = opt('check');
+    // half-way answers, so a later sign-up screen has something to show
+    if (step) await p.addInitScript((v) => sessionStorage.setItem('strengthful-onboarding', v), JSON.stringify({ step, ok13: true, name: 'Sam', sore: ['neck', 'knee'], pain: { neck: { kind: 'stiff', level: 1 }, knee: { kind: 'injury', level: 3 } }, posture: ['headForward'] }));
     await p.goto(`${base}/?dev=${q}`, { waitUntil: 'domcontentloaded', timeout: 25000 });
+    if (check) {
+      await p.waitForFunction('window.app?.getState().profile', null, { timeout: 20000 });
+      await p.evaluate(async (c) => {
+        const profile = window.app.getState().profile;
+        const E = await import('/src/engine/index.ts');
+        const at = E.assessmentTests({ ...profile, neckClear: true }).findIndex((t) => t.id === c);
+        localStorage.setItem('strengthful-assess', JSON.stringify({ who: profile.createdAt, phase: at < 0 ? c : 'test', at: Math.max(0, at), done: {} }));
+      }, check);
+      // without ?dev= the same person is kept
+      await p.goto(`${base}/?noauth=1`, { waitUntil: 'domcontentloaded', timeout: 25000 });
+    }
     // a seeded person has not done the muscle check, which would cover every other screen
     if (!q.startsWith('assess')) await p.waitForFunction('window.app', null, { timeout: 20000 }).then(() => p.evaluate('window.app.setState({ assessed: true })')).catch(() => {});
     await p.waitForTimeout(+(opt('wait') ?? 3200));
-    for (const o of opts.filter((x) => x.startsWith('tap:'))) { await p.getByRole('button', { name: o.slice(4) }).first().click({ timeout: 4000 }); await p.waitForTimeout(1100); }
+    for (const o of opts.filter((x) => x.startsWith('tap:'))) { // an open sheet covers the page, so the label is looked for inside it
+      const name = o.slice(4), root = (await p.locator('.sheet').count()) ? p.locator('.sheet') : p;
+      await root.getByRole('button', { name }).or(root.getByRole('radio', { name })).or(root.getByRole('checkbox', { name })).or(root.getByRole('switch', { name })).first().click({ timeout: 4000 }); await p.waitForTimeout(1100); }
     if (opt('scroll')) { await p.evaluate((y) => { const s = document.querySelector('.sheet') ?? document.scrollingElement; s.scrollTo(0, y); }, +opt('scroll')); await p.waitForTimeout(700); }
     shots.push({ name, i: jobs.indexOf(j), png: (await p.screenshot({ fullPage: opts.includes('full') })).toString('base64') });
   } catch (e) { console.log(name, 'failed', e.message.slice(0, 260)); }

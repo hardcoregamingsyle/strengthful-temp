@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PATTERNS, type Pattern } from '../../../types';
-import { initBrain, nextUnlock, strengthScore } from '../../../engine';
+import { initBrain, moveAllowed, nextUnlock, strengthScore } from '../../../engine';
 import { useApp } from '../../../store/store';
 import { Btn, Sleeve } from '../../components/kit';
 import { sfx } from '../../fx/sound';
@@ -11,17 +11,17 @@ import { clearDraft, toAssessment, toProfile, type Draft } from './draft';
 import { Frame } from './parts';
 
 
-export function Reveal({ draft, total, back }: { draft: Draft; total: number; back: () => void }) {
+export function Reveal({ draft, asked, total, back }: { draft: Draft; asked: string[]; total: number; back: () => void }) {
   const finish = useApp((s) => s.finishOnboarding);
   const calm = useApp((s) => s.settings.calm);
   const made = useMemo(() => {
     const now = Date.now();
-    const profile = toProfile(draft, now), assessment = toAssessment(draft);
+    const profile = toProfile(draft, now), assessment = toAssessment(draft, asked);
     const brain = initBrain(profile, assessment, now);
-    // The closest first win among the strength patterns this person has the gear for.
+    // The closest first win among the strength patterns this person has the gear for, away from what hurts.
     const next = (['push', 'legs', 'core', 'pull'] as Pattern[])
       .map((p) => nextUnlock(brain, p, profile.equipment.filter(Boolean), now))
-      .filter((u) => u !== null && !u.exercise.avoidIf?.some((s) => profile.sore.includes(s)))
+      .filter((u) => u !== null && moveAllowed(brain, profile, u.exercise.id, now))
       .sort((a, b) => (a!.need - a!.have) - (b!.need - b!.have))[0] ?? null;
     return { profile, assessment, brain, next, score: Math.round(strengthScore(brain, now)) };
   }, [draft]);

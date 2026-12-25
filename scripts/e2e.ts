@@ -24,9 +24,11 @@ const wideBy = (p: Page) => p.evaluate(() => document.documentElement.scrollWidt
 const skipCheck = async (p: Page) => { await p.waitForFunction('window.app?.getState().profile'); await p.evaluate('window.app.setState({ assessed: true })'); };
 
 async function onboard(p: Page, name: string) {
-  await p.goto(BASE); await btn(p, 'Start').click();
+  await p.goto(BASE);
+  await btn(p, 'Start').waitFor();
+  check(await btn(p, 'Start').isDisabled(), 'nothing starts before the 13-or-a-parent tick');
+  await p.getByRole('checkbox', { name: /13 or older/ }).click(); await btn(p, 'Start').click();
   await p.locator('input').first().fill(name); await btn(p, 'Continue').click();
-  await btn(p, 'Continue').click(); // age
   await p.getByText('Woman', { exact: true }).click();
   // height: typed in centimetres. weight: in pounds. both must be stored metric
   await p.getByRole('radio', { name: 'cm', exact: true }).click(); await dial(p, 'Height in cm', 171); await p.waitForTimeout(400); await shot(p, 'height');
@@ -35,9 +37,24 @@ async function onboard(p: Page, name: string) {
   await btn(p, 'Save 140 lb').click();
   await p.locator('.choice').nth(0).click(); await p.locator('.choice').nth(2).click(); await btn(p, 'Continue').click();
   await p.locator('.chip').first().click(); await btn(p, /^Continue/).click();
-  await p.locator('.chip', { hasText: 'Nothing hurts' }).click(); await btn(p, 'Continue').click();
-  await p.getByText('On my knees').click();
-  for (let i = 0; i < 3; i++) { await btn(p, 'I know my number').click(); await btn(p, /^Save \d+/).click(); await p.waitForTimeout(250); }
+  // two spots, two kinds of pain: a stiff neck (kept, trained gently) and a knee just hurt
+  const chip = (text: string) => p.locator('.chip', { hasText: text });
+  await chip('Neck').click(); await chip('Knee').click(); await btn(p, 'Continue').click();
+  await chip('Stiff from sitting').click(); await shot(p, 'pain-stiff');
+  await p.getByRole('radio', { name: 'A little' }).click(); // "how much" moves on by itself
+  await chip('I just hurt it').click(); await p.waitForTimeout(400); await shot(p, 'pain-injury');
+  check(/emergency/.test(await p.getByRole('status').innerText()), 'a new injury shows the warning');
+  await btn(p, 'Continue').click();
+  await btn(p, 'No').click(); // nothing from a doctor
+  await chip('Head pokes forward').click(); await p.waitForTimeout(400); await shot(p, 'posture-step');
+  await btn(p, 'Continue').click();
+  await p.getByText('Full push-up').waitFor();
+  check((await p.getByText('On my knees').count()) === 0, 'knee push-ups are not offered to a knee that was just hurt');
+  await p.getByText('Full push-up').click();
+  // push-ups and plank only: squats are not asked either
+  let asked = 0;
+  while (await btn(p, 'I know my number').count()) { await btn(p, 'I know my number').click(); await btn(p, /^Save \d+/).click(); asked++; await p.waitForTimeout(250); }
+  check(asked === 2, `the squat test is left out for a hurt knee (${asked} tests asked)`);
   while (await btn(p, 'Not sure').count()) { await btn(p, 'Not sure').click(); await p.waitForTimeout(250); }
   await p.locator('.choice').nth(1).click(); await p.waitForTimeout(300);
   await btn(p, 'Continue').click(); await btn(p, 'Continue').click();
@@ -47,27 +64,37 @@ async function onboard(p: Page, name: string) {
   await btn(p, 'Save my start').click();
 }
 
-/* part 2, getting to know you: type a number, close the app half way, skip some, see every muscle */
+/* part 2, getting to know you: type a number, close the app half way, skip some, neck questions, see every muscle */
 async function assess(p: Page) {
   await btn(p, 'Skip for now').waitFor(); await p.waitForTimeout(800); await shot(p, 'check-intro');
   await p.getByRole('button', { name: /^(Let's go|Show my muscles)$/ }).click();
   const skip = btn(p, 'Skip this one'), done = btn(p, 'Start training');
-  await skip.or(done).first().waitFor();
-  if (await skip.count()) {
-    await p.waitForTimeout(800); await shot(p, 'check-move');
-    const before = await store(p, 'JSON.stringify(s.brain.muscles)'), first = await p.locator('h1').innerText();
-    await btn(p, 'I know my number').click(); await btn(p, /^Save \d+/).click();
-    check((await store(p, 'JSON.stringify(s.brain.muscles)')) !== before, 'a muscle check number reaches the brain');
-    await skip.or(done).first().waitFor();
-    if (await skip.count()) {
+  /* between the moves: the neck questions before the head-lift, and the offer to look at how they stand */
+  const neck = btn(p, 'None of these'), scan = btn(p, 'Skip the scan');
+  const any = skip.or(neck).or(scan).or(done).first();
+  const type = async () => { await btn(p, 'I know my number').click(); await btn(p, /^Save \d+/).click(); };
+  let moves = 0;
+  for (let i = 0; i < 30; i++) {
+    await any.waitFor();
+    if (await done.count()) break;
+    if (await neck.count()) {
+      await p.waitForTimeout(600); await shot(p, 'neck-questions');
+      await neck.click();
+      check(await store(p, 's.profile.neckClear === true'), 'the neck answers are saved');
+    } else if (await scan.count()) {
+      await p.waitForTimeout(600); await shot(p, 'check-posture');
+      await scan.click();
+    } else if (!moves++) {
+      await p.waitForTimeout(800); await shot(p, 'check-move');
+      const before = await store(p, 'JSON.stringify(s.brain.muscles)'), first = await p.locator('h1').innerText();
+      await type();
+      check((await store(p, 'JSON.stringify(s.brain.muscles)')) !== before, 'a muscle check number reaches the brain');
+      await any.waitFor();
       const second = await p.locator('h1').innerText();
-      await p.reload(); await skip.waitFor();
+      await p.reload(); await any.waitFor();
       check(second !== first && (await p.locator('h1').innerText()) === second, 'the muscle check carries on after a reload');
-    }
-    for (let i = 0; i < 20 && (await skip.count()); i++) {
-      if (i % 2) { await btn(p, 'I know my number').click(); await btn(p, /^Save \d+/).click(); } else await skip.click();
-      await p.waitForTimeout(200);
-    }
+    } else if (moves % 2) await type(); else await skip.click();
+    await p.waitForTimeout(250);
   }
   await done.waitFor(); await p.waitForTimeout(1500); await shot(p, 'muscles');
   await p.getByRole('radio', { name: 'Stamina' }).click(); await p.waitForTimeout(600); await shot(p, 'muscles-stamina');
@@ -115,6 +142,9 @@ await p.locator('input[type=email]').fill(mail); await p.locator('input[name=pas
 await btn(p, 'Create account').click();
 await btn(p, 'Skip for now').waitFor();
 check(await store(p, "s.profile.gender === 'woman' && s.profile.heightCm === 171 && s.profile.weightKg === 63.5"), 'gender, height and weight are saved in metric');
+check(await store(p, "!('age' in s.profile) && !('ok13' in s.profile)"), 'no age is stored, and neither is the tick');
+check(await store(p, "s.profile.pain.length === 2 && s.profile.pain.some((x) => x.spot === 'neck' && x.kind === 'stiff' && x.level === 1) && s.profile.pain.some((x) => x.spot === 'knee' && x.kind === 'injury') && s.profile.sore.length === 0"), 'each spot is saved with its kind of pain');
+check(await store(p, "s.profile.doctorSaid === false && s.profile.posture.join() === 'headForward'"), 'the doctor answer and posture are saved');
 await assess(p);
 await p.getByRole('slider', { name: 'Minutes today' }).waitFor({ state: 'attached' }); await p.waitForTimeout(2500); await shot(p, 'home');
 check(true, 'email sign-up reaches the home screen');
@@ -140,6 +170,20 @@ await btn(p, 'Skip for now').click();
 await p.getByRole('navigation', { name: 'Main' }).waitFor(); check(await store(p, 's.assessed'), 'the muscle check can be started again from You, and skipped');
 await p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'You' }).click();
 
+/* 2b. aches, posture and sitting breaks can be changed */
+await btn(p, "Knee: it's gone").click();
+check(await store(p, "!s.profile.pain.some((x) => x.spot === 'knee')"), "a pain that has gone is taken off");
+await btn(p, 'Something hurts').click();
+const sheet = p.locator('.sheet');
+await sheet.locator('.chip', { hasText: 'Shoulder' }).click(); await sheet.locator('.chip', { hasText: 'Sharp or catching' }).click();
+await shot(p, 'you-pain-sheet'); await sheet.getByRole('button', { name: 'Save' }).click();
+check(await store(p, "s.profile.pain.some((x) => x.spot === 'shoulder' && x.kind === 'sharp')"), 'a new pain can be added');
+await p.locator('.chip', { hasText: 'Slouched shoulders' }).click();
+check(await store(p, "s.profile.posture.includes('roundShoulders')"), 'posture ticks can be changed');
+await p.getByRole('switch', { name: /Tell me to get up/ }).click(); await p.getByRole('radio', { name: '30 min' }).click();
+check(await store(p, 's.settings.sitBreaks?.everyMin === 30 && s.settings.sitBreaks.fromHour < s.settings.sitBreaks.toHour'), 'sitting breaks can be switched on');
+await p.getByRole('switch', { name: /Tell me to get up/ }).scrollIntoViewIfNeeded(); await shot(p, 'you-sitting');
+
 /* 3. Sign out, wrong password, sign back in with everything still there */
 await p.getByText(mail).click(); await btn(p, 'Sign out').click();
 await p.getByText('Continue with Google').waitFor(); check(true, 'signing out returns to the account screen');
@@ -163,7 +207,7 @@ check(await g.evaluate(() => true), 'Google sign-in reaches the home screen');
 /* 5. Small phone and a dare link */
 await g.context().close();
 const s = await open({ width: 340, height: 640 }); watch(s, 'small');
-for (const r of ['home', 'workout', 'body', 'you', 'move', 'shop', 'science', 'dare&incoming=1', 'ladder']) {
+for (const r of ['home', 'workout', 'body', 'you&hurt=1', 'posture&hurt=1', 'move', 'shop', 'science', 'dare&incoming=1', 'ladder']) {
   await s.goto(`${BASE}/?dev=${r}&seed=strong&noauth=1`); await skipCheck(s); await s.waitForTimeout(700);
   check((await wideBy(s)) <= 0, `340 px wide: ${r}`);
 }

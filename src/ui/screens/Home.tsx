@@ -3,6 +3,8 @@ import * as engine from '../../engine';
 import * as game from '../../game';
 import { EX, TIERS, tierOf } from '../../data/exercises';
 import { useApp } from '../../store/store';
+import { clearAssess } from './onboarding/assessSave';
+import type { RewardEvent } from '../../types';
 import type { Energy, Quest, SessionLog, SessionStep } from '../../types';
 import { PATTERNS } from '../../types';
 import { Btn, Segmented, Sheet, Sleeve, Slider, Toggle, plural, toast } from '../components/kit';
@@ -61,6 +63,17 @@ const curve = (p: Spot[]) => p.slice(1).reduce((d, b, i) => {
   return `${d}C${a.x + (b.x - z.x) / 6} ${a.y + (b.y - z.y) / 6} ${b.x - (c.x - a.x) / 6} ${b.y - (c.y - a.y) / 6} ${b.x} ${b.y}`;
 }, `M${p[0]!.x} ${p[0]!.y}`);
 
+/** Rewards earned by walks and rides the app noticed by itself, as short lines. */
+function rewardLines(events: RewardEvent[]): string[] {
+  const xp = events.reduce((n, e) => n + (e.type === 'xp' ? e.amount : 0), 0);
+  const rest = events.map((e) => (e.type === 'levelUp' ? `Level ${e.level}`
+    : e.type === 'quest' ? `Quest done: ${e.quest.title}`
+      : e.type === 'achievement' ? e.title
+        : e.type === 'chest' ? 'A box to crack'
+          : e.type === 'streak' ? `${e.days} day streak${e.repaired ? ', repaired' : ''}` : ''));
+  return [xp > 0 ? `+${xp} XP` : '', ...new Set(rest)].filter(Boolean);
+}
+
 export default function Home() {
   const profile = useApp((s) => s.profile)!;
   const brain = useApp((s) => s.brain)!;
@@ -73,7 +86,9 @@ export default function Home() {
   const incoming = useApp((s) => s.incoming);
   const { go, setPrefs, setSettings, startSession } = useApp.getState();
 
-  const [sheet, setSheet] = useState<null | 'streak' | 'adjust'>(null);
+  const [sheet, setSheet] = useState<null | 'streak' | 'adjust' | 'none' | 'unseen'>(null);
+  const unseen = useApp((s) => s.unseen);
+  const [why, setWhy] = useState<string[]>([]);
   const [poke, setPoke] = useState<{ pose: Shot['pose']; n: number } | null>(null);
   const now = useMemo(() => Date.now(), [brain, prefs, g]);
   const score = Math.round(engine.strengthScore(brain, now));
@@ -91,7 +106,8 @@ export default function Home() {
     if (active) { sfx('tap'); go({ name: 'workout' }); return; }
     sfx('go'); buzz('medium');
     const plan = useApp.getState().makePlan();
-    if (plan) startSession(plan);
+    if (!plan) return;
+    if (plan.steps.length) startSession(plan); else { setWhy(plan.why); setSheet('none'); }
   };
   const done = active ? active.index / Math.max(1, active.plan.steps.length) : 0;
   const line = active ? `Lesson ${lesson} is ${done < 0.34 ? 'waiting for you' : done < 0.67 ? 'half done' : 'nearly done'}.`
@@ -125,6 +141,12 @@ export default function Home() {
           {incoming && !active && (
             <Btn block className="pop-c" style={{ marginBottom: 12, whiteSpace: 'normal' }} onClick={() => go({ name: 'dare' })}>{incoming.from} did {incoming.score} {EX[incoming.exerciseId]?.name.toLowerCase()}{EX[incoming.exerciseId]?.mode === 'hold' ? ' seconds' : 's'}. Your turn</Btn>
           )}
+          {!active && unseen.length > 0 && !settings.calm && (
+            <Btn block kind="soft" style={{ marginBottom: 12, whiteSpace: 'normal' }} onClick={() => setSheet('unseen')}>You moved, and it counted. See what you got</Btn>
+          )}
+          {!active && engine.neckRetestDue(brain, now) && (
+            <Btn block kind="soft" style={{ marginBottom: 12, whiteSpace: 'normal' }} onClick={() => { clearAssess(); useApp.setState({ assessed: false }); }}>A month on. Run your muscle check again</Btn>
+          )}
           <h1 key={line} className="cast slidein hm-say">{line}</h1>
           {active ? (
             <Btn kind="bare" style={{ marginLeft: -14, marginTop: 6 }} onClick={() => useApp.getState().endSession()}>{active.sets.length ? 'Bank what I did' : 'Start over'}</Btn>
@@ -150,6 +172,18 @@ export default function Home() {
         <Race />
         <Btn block onClick={() => go({ name: 'dare' })}>Dare a friend</Btn>
       </div>
+
+      <Sheet open={sheet === 'none'} onClose={() => setSheet(null)} title="No lesson right now">
+        {why.map((w) => <p key={w}>{w}</p>)}
+        <Btn block size="lg" onClick={() => setSheet(null)}>OK</Btn>
+      </Sheet>
+
+      <Sheet open={sheet === 'unseen'} onClose={() => { setSheet(null); useApp.getState().seen(); }} title="While you were out">
+        <ul className="stack" style={{ gap: 6 }}>
+          {rewardLines(unseen).map((t, i) => <li key={i} className="h3">{t}</li>)}
+        </ul>
+        <Btn block size="lg" onClick={() => { setSheet(null); useApp.getState().seen(); }}>Nice</Btn>
+      </Sheet>
 
       <Sheet open={sheet === 'adjust'} onClose={() => setSheet(null)} title="Adjust today">
         <div className="stack"><h3 className="h3">How do you feel?</h3>

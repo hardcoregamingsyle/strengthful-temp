@@ -2,6 +2,7 @@
  * End-to-end camera test: draws the demo athlete doing real reps in a room, feeds that to Chrome as a webcam,
  * and checks that the pose model plus our coach count the same number of reps.
  * npx tsx scripts/camera-check.ts <base url> <out dir> <exercise id> [reps] [seconds per rep]
+ * A head lift (neck-lift, use 8 seconds a rep) gets one loop more: the coach asks for a practice lift first.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -31,7 +32,8 @@ writeFileSync(`${out}/${id}-frame.jpg`, one[N >> 1]);
 await b0.close();
 // time to load and get ready, then the reps, then stillness
 const still = Array.from({ length: FPS * LEAD }, () => one[0]);
-const film = Buffer.concat([...still, ...Array.from({ length: reps }, () => one).flat(), ...Array.from({ length: FPS * 30 }, () => one[0])]);
+const loops = reps + (e.camera?.detector === 'necklift' ? 1 : 0);
+const film = Buffer.concat([...still, ...Array.from({ length: loops }, () => one).flat(), ...Array.from({ length: FPS * 30 }, () => one[0])]);
 const file = `${out}/${id}.mjpeg`; writeFileSync(file, film);
 
 const b = await chromium.launch({ channel: 'chrome', args: [...args, `--use-file-for-fake-video-capture=${file}`] });
@@ -48,7 +50,7 @@ if (await go.count().catch(() => 0)) await go.first().click({ timeout: 1500 }).c
 let max = 0, first = 0; const t0 = Date.now();
 const cues = new Set<string>(), timeline: string[] = [];
 let second = -1, deepest = -1; // one entry per second: state/deepest depth seen
-while (Date.now() - t0 < (LEAD + reps * sec + 7) * 1000) {
+while (Date.now() - t0 < (LEAD + loops * sec + 7) * 1000) {
   const s = await page.evaluate(() => ({ depth: Number(document.querySelector('.wk-meter')?.getAttribute('aria-valuenow') ?? -1), go: document.querySelector('.cast.pop.center')?.textContent ?? '', n: document.querySelector('.wk-giant')?.textContent ?? '', cue: document.querySelector('[aria-live=polite] .cast')?.textContent ?? '', all: document.body.innerText.slice(0, 90) })).catch(() => ({ depth: -1, go: '', n: '', cue: '', all: '' }));
   const n = parseInt(s.n) || 0; if (s.cue) cues.add(s.cue);
   const at = Math.floor((Date.now() - t0) / 1000); deepest = Math.max(deepest, s.depth);

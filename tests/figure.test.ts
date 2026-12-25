@@ -20,7 +20,7 @@ const turn = (a: P, b: P, c: P) => ((((angleOf(b, c) - angleOf(a, b)) % 360) + 5
 describe('figure', () => {
   it('covers every anim used by an exercise', () => {
     for (const e of EXERCISES) expect(ANIMS[e.anim], e.anim).toBeDefined();
-    expect(keys.length).toBe(67);
+    expect(keys.length).toBe(70);
     for (const m of MUSCLES) expect(MUSCLE_LABEL[m]).toBeTruthy();
   });
 

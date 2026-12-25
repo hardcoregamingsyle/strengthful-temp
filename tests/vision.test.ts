@@ -10,7 +10,7 @@ const PICK: Record<Detector, string> = {
   pushup: 'pushup', pike: 'pike', dip: 'dip', pullup: 'pullup', row: 'row-table', hang: 'hang', squat: 'squat', lunge: 'lunge',
   hinge: 'hinge', bridge: 'bridge', calf: 'calf-raise', situp: 'crunch', legraise: 'leg-raise', plank: 'plank', sideplank: 'side-plank',
   hollow: 'hollow', wallsit: 'wall-sit', superman: 'superman', jack: 'jacks', highknee: 'high-knees', climber: 'climbers',
-  burpee: 'burpee', wallangel: 'wall-angel', birddog: 'bird-dog',
+  burpee: 'burpee', wallangel: 'wall-angel', birddog: 'bird-dog', necklift: 'neck-lift',
 };
 const DETECTORS = Object.keys(PICK) as Detector[];
 
@@ -42,7 +42,8 @@ describe('counting', () => {
       table[d] = {};
       for (const [name, p] of Object.entries(PERTURB)) {
         const opts = { ...p };
-        if (moving(d)) delete opts.repMs;
+        // a head lift has its own slow pace, set by the coach
+        if (moving(d) || d === 'necklift') delete opts.repMs;
         if (d === 'burpee' && name === 'fast') opts.repMs = 2000;
         const { sum } = run(ex, { ...(ex.mode === 'hold' ? { seconds: 10 } : { reps: 5 }), ...opts });
         table[d][name] = sum.done;
@@ -199,7 +200,9 @@ describe('advice', () => {
     const src = readFileSync(new URL('../src/vision/detectors.ts', import.meta.url), 'utf8');
     const faults = [...new Set([...src.matchAll(/'([A-Z][^']{3,})'/g)].map((m) => m[1]!))];
     expect(faults.length).toBeGreaterThan(30);
-    for (const ex of EXERCISES.filter((e) => e.camera)) for (const f of [...faults, 'Lock your arms out', 'Slow down']) {
+    // the head lift coach keeps its own list (neck.ts)
+    const head = ['Keep your chin tucked', 'Only your head lifts', 'Hands off your head', 'A bit lower'];
+    for (const ex of EXERCISES.filter((e) => e.camera)) for (const f of [...faults, ...head, 'Lock your arms out', 'Slow down']) {
       const a = advice(ex, f)!;
       expect(a, f).not.toMatch(/^Work on this/);
       expect(a.split(/(?<=\.)\s+/).length, a).toBeLessThanOrEqual(2);

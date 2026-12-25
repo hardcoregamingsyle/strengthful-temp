@@ -31,10 +31,13 @@ export default function AuthScreen() {
     else { await resetPassword(email); toast('Check your inbox for the reset link.'); setMode('in'); }
   });
 
-  const title = mode === 'up' ? `Save your start${profile?.name ? `, ${profile.name}` : ''}` : mode === 'in' ? 'Welcome back' : 'New password';
+  // a long name would break the heading apart, so only a short one is said
+  const name = profile?.name ?? '', short = name.length <= 16 && name.split(' ').every((w) => w.length <= 10);
+  const title = mode === 'up' ? `Save your start${name && short ? `, ${name}` : ''}` : mode === 'in' ? 'Welcome back' : 'New password';
   return (
     <Screen full back={!profile ? () => ask(false) : mode === 'reset' ? () => setMode('in') : undefined}>
-      <h1 className="cast h1" style={{ height: 'clamp(104px, 27dvh, 260px)', maxWidth: '54%', display: 'flex', alignItems: 'flex-end' }}>{title}</h1>
+      {/* shorter on a short phone, or the sign-in button ends up half off the screen */}
+      <h1 className="cast h1" style={{ minHeight: 'clamp(96px, calc(51dvh - 202px), 260px)', maxWidth: '54%', display: 'flex', alignItems: 'flex-end', overflowWrap: 'anywhere' }}>{title}</h1>
       {/* solid paper: the statue looks over its edge, the words never print on it */}
       <div className="paper stack" style={{ paddingTop: 24, gap: 14 }}>
         <p>
@@ -64,7 +67,6 @@ export default function AuthScreen() {
           {mode === 'in' && <Btn kind="bare" onClick={() => { setErr(''); setMode('reset'); }}>Forgot your password?</Btn>}
           {profile && mode !== 'reset' && <Btn kind="bare" onClick={() => { setErr(''); setMode(mode === 'up' ? 'in' : 'up'); }}>{mode === 'up' ? 'I already have an account' : 'Make a new account'}</Btn>}
         </div>
-        {mode === 'up' && (profile?.age ?? 18) < 18 && <p className="small dim center">Under 18? Check with a parent or guardian first.</p>}
       </div>
     </Screen>
   );

@@ -3,25 +3,28 @@
  * No real money, XP cannot be bought, and grinding past a healthy amount earns nothing.
  */
 import type {
-  ChestKind, ChestReward, Dare, GameState, Item, MoveLog, Pattern, Profile, Rarity, RewardEvent, SessionLog, SetLog,
+  ChestKind, ChestReward, Dare, GameState, Item, MoveLog, Pattern, Profile, Quest, Rarity, RewardEvent, SessionLog, SetLog,
 } from '../types';
 import { PATTERNS } from '../types';
 import { EX, TIERS, ladder, tierOf } from '../data/exercises';
 import { addDays, dayKey, daysBetween, mondayOf, weekKey, weekday } from './dates';
 import { ITEMS, itemPrice } from './items';
-import { copy, emptyDay, newHabit, type FullState } from './state';
+import { copy, emptyDay, newHabit, type DayStats, type FullState } from './state';
 import { isRestDay } from './text';
-import { makeQuests } from './quests';
+import { fitQuests as fit, makeQuests, type LessonSets } from './quests';
 import { ACHIEVEMENTS, metrics, type Metric } from './achievements';
 
 export { dayKey, weekKey, addDays, ITEMS, itemPrice, ACHIEVEMENTS };
 export { achievementList, type AchievementDef } from './achievements';
 export { encodeDare, decodeDare, dareUrl, dareFromLocation } from './dare';
 export { isRestDay, weekStrip, reminderPlan, syncReminders, openerLine } from './text';
+export { lessonSets, type LessonSets } from './quests';
+export { compact } from './compact';
 export type { HabitState, Habit, DayStats } from './state';
 export type { Dare };
 
-type Ctx = { profile: Profile; now: number };
+/** `lesson` is what today's lesson holds, so the quests only ask for that. */
+type Ctx = { profile: Profile; now: number; lesson?: LessonSets };
 type Result = { game: GameState; events: RewardEvent[] };
 const MAX_FREEZES = 3;
 const MAX_CHESTS = 30;
@@ -91,36 +94,53 @@ function capMult(from: number, len: number, full: number, stop: number): number 
 
 /* ---------------------------------------------------------------- rollover */
 
-function keepDay(g: FullState) {
+/** `paid`: a run that is judged a second time does not earn the same freeze twice. */
+function keepDay(g: FullState, paid = 0) {
   g.streak.current += 1;
   g.streak.best = Math.max(g.streak.best, g.streak.current);
-  if (g.streak.current % 7 === 0) g.streak.freezes = Math.min(MAX_FREEZES, g.streak.freezes + 1);
+  if (g.streak.current % 7 === 0 && g.streak.current > paid) g.streak.freezes = Math.min(MAX_FREEZES, g.streak.freezes + 1);
+}
+
+const restsPerWeek = (profile: Profile): number => Math.max(0, 7 - Math.max(2, Math.min(7, Math.round(profile.daysPerWeek))));
+
+/** Keep how things stand before `day` is decided, two weeks back. */
+function note(g: FullState, day: string) {
+  const s = g.streak;
+  const was = { day, current: s.current, freezes: s.freezes, repair: s.repair && { ...s.repair } };
+  g.habit.judged = [...(g.habit.judged ?? []).filter((x) => x.day < day), was].slice(-15);
+}
+
+/** A finished day with nothing on it: a rest day, else a freeze (answers true), else the run ends. */
+function judge(g: FullState, d: string, rests: number, paid = 0): boolean {
+  if (g.streak.current <= 0) return false;
+  const mon = mondayOf(d);
+  if (g.habit.rested.filter((k) => k >= mon && k < d).length < rests) {
+    g.habit.rested.push(d);
+    g.streak.lastDay = d;
+    keepDay(g, paid);
+  } else if (g.streak.freezes > 0) {
+    g.streak.freezes -= 1;
+    g.streak.frozenDays.push(d);
+    return true;
+  } else {
+    g.streak.repair = { value: g.streak.current, need: 2, done: 0, until: addDays(d, 3) };
+    g.streak.current = 0;
+  }
+  return false;
 }
 
 /** Judge every finished day since the last visit, then refresh today's counters. */
 function roll(g: FullState, ctx: Ctx, events: RewardEvent[]) {
   const today = dayKey(ctx.now);
   const h = g.habit;
-  const allowance = Math.max(0, 7 - Math.max(2, Math.min(7, Math.round(ctx.profile.daysPerWeek))));
+  const rests = restsPerWeek(ctx.profile);
   let froze = 0;
   let d = addDays(h.checked, 1);
   if (daysBetween(d, today) > 400) d = addDays(today, -400);
   for (; d < today; d = addDays(d, 1)) {
     h.checked = d;
-    if (g.streak.current <= 0 || h.done.includes(d)) continue;
-    const mon = mondayOf(d);
-    if (h.rested.filter((k) => k >= mon && k < d).length < allowance) {
-      h.rested.push(d);
-      g.streak.lastDay = d;
-      keepDay(g);
-    } else if (g.streak.freezes > 0) {
-      g.streak.freezes -= 1;
-      g.streak.frozenDays.push(d);
-      froze += 1;
-    } else {
-      g.streak.repair = { value: g.streak.current, need: 2, done: 0, until: addDays(d, 3) };
-      g.streak.current = 0;
-    }
+    note(g, d);
+    if (!h.done.includes(d) && judge(g, d, rests)) froze += 1;
   }
   if (froze) events.push({ type: 'freezeUsed', days: froze });
   if (g.streak.repair && today > g.streak.repair.until) g.streak.repair = null;
@@ -129,7 +149,8 @@ function roll(g: FullState, ctx: Ctx, events: RewardEvent[]) {
     h.today = emptyDay(today);
   }
   if (g.quests.day !== today) {
-    g.quests = { day: today, list: makeQuests(today, ctx.profile, h, isRestDay(g, ctx.profile, ctx.now), new Date(ctx.now).getHours()) };
+    if (g.quests.day) h.before = g.quests;
+    g.quests = { day: today, list: makeQuests(today, ctx.profile, h, isRestDay(g, ctx.profile, ctx.now), new Date(ctx.now).getHours(), ctx.lesson) };
   }
   const oldest = addDays(today, -119);
   for (const k of Object.keys(g.xpDays)) if (k < oldest) delete g.xpDays[k];
@@ -145,6 +166,12 @@ export function tick(g: GameState, ctx: Ctx): Result {
   const events: RewardEvent[] = [];
   roll(c, ctx, events);
   return { game: c, events };
+}
+
+/** Keep today's untouched sets quest to something the lesson being started really has. */
+export function fitQuests(g: GameState, lesson: LessonSets): GameState {
+  const list = fit(g.quests.list, lesson);
+  return list.every((q, i) => q === g.quests.list[i]) ? g : { ...g, quests: { ...g.quests, list } };
 }
 
 function grantChest(g: FullState, events: RewardEvent[], chest: ChestKind = 'steel') {
@@ -175,8 +202,8 @@ function countToday(g: FullState, today: string, events: RewardEvent[]) {
   events.push({ type: 'streak', days: g.streak.current });
 }
 
-function progress(g: FullState, events: RewardEvent[], add: (kind: string, pattern?: Pattern) => number) {
-  for (const q of g.quests.list) {
+function progress(list: Quest[], events: RewardEvent[], add: (kind: string, pattern?: Pattern) => number) {
+  for (const q of list) {
     if (q.progress >= q.goal) continue;
     const n = add(q.kind, q.pattern);
     // combo is a best-so-far, everything else accumulates
@@ -215,7 +242,9 @@ export function finishSession(
   h.today.strengthMin += minutes;
   const capped = prior >= 75;
   // One honest set is enough to keep the day: a minute on the clock, or half a minute of real work done quickly.
-  const counts = minutes >= 1 || work >= 0.5;
+  // Quests and the streak also need one set somebody could check: the camera, or a move that has none.
+  const witnessed = sets.some((s) => checked(s) || !EX[s.exerciseId]?.camera);
+  const counts = witnessed && (minutes >= 1 || work >= 0.5);
 
   // The player's running total includes combos and golden reps; never trust it above the possible maximum.
   const computed = sets.reduce((a, s) => a + setXp(s, 0), 0);
@@ -229,6 +258,7 @@ export function finishSession(
     h.today.boostMin += used;
     label = 'Session done with double XP';
   }
+  if (sets.length && !witnessed) label = 'Logged. One camera-checked set keeps your streak';
   addXp(c, raw, label, ctx.now, events);
 
   if (counts) {
@@ -240,6 +270,7 @@ export function finishSession(
         c.streak.current += r.value;
         c.streak.best = Math.max(c.streak.best, c.streak.current);
         c.streak.repair = null;
+        h.judged = [];
         events.push({ type: 'streak', days: c.streak.current, repaired: true });
       }
     }
@@ -253,7 +284,7 @@ export function finishSession(
   if (!capped) {
     const clean = sets.reduce((a, s) => a + (s.cleanReps ?? 0), 0);
     h.today.cleanReps += clean;
-    progress(c, events, (kind, pattern) => {
+    if (witnessed) progress(c.quests.list, events, (kind, pattern) => {
       if (kind === 'session') return counts ? 1 : 0;
       if (kind === 'minutes') return minutes;
       if (kind === 'cleanReps') return clean;
@@ -272,7 +303,7 @@ export function finishSession(
     };
     const old = best(earlier.flatMap((s) => s.sets));
     for (const [exerciseId, value] of best(sets)) {
-      const previous = old.get(exerciseId) ?? 0;
+      const previous = Math.max(old.get(exerciseId) ?? 0, h.archive?.best[exerciseId] ?? 0);
       if (previous > 0 && value > previous) events.push({ type: 'record', exerciseId, value, previous });
     }
   }
@@ -291,23 +322,96 @@ export function finishSession(
   return { game: c, events };
 }
 
-export function finishMove(g: GameState, move: MoveLog, ctx: Ctx): Result {
+/** The counters of a day that is already over. */
+function pastDay(g: FullState, key: string): DayStats {
+  const h = g.habit;
+  let d = h.recent.find((x) => x.key === key);
+  if (!d) {
+    d = emptyDay(key);
+    h.recent = [...h.recent, d].sort((a, b) => (a.key < b.key ? -1 : 1)).slice(-14);
+  }
+  return d;
+}
+
+/**
+ * Real activity turned up for a day that was already judged: judge again from that day on, with it counted.
+ * A rest day or freeze it used comes back, and so does a run it broke. It never leaves anyone worse off.
+ */
+function backfill(g: FullState, day: string, today: string, rests: number, events: RewardEvent[]) {
+  const h = g.habit, s = g.streak;
+  if (h.done.includes(day) || daysBetween(day, today) > 14) return;
+  h.done = [...h.done, day].sort();
+  if (!s.lastDay || day > s.lastDay) s.lastDay = day;
+  const from = h.judged?.find((x) => x.day === day);
+  if (!from) return;
+  const again = JSON.parse(JSON.stringify(g)) as FullState;
+  const t = again.streak, paid = Math.max(s.current, s.repair?.value ?? 0);
+  t.freezes = Math.min(MAX_FREEZES, t.freezes + t.frozenDays.filter((k) => k >= day).length);
+  t.frozenDays = t.frozenDays.filter((k) => k < day);
+  again.habit.rested = again.habit.rested.filter((k) => k < day);
+  t.current = from.current;
+  t.repair = from.repair && { ...from.repair };
+  for (let d = day; d <= today; d = addDays(d, 1)) {
+    if (d < today) note(again, d);
+    if (again.habit.done.includes(d)) keepDay(again, paid);
+    else if (d < today) judge(again, d, rests, paid);
+  }
+  if (t.repair && t.repair.until === s.repair?.until) t.repair.done = s.repair.done;
+  if (t.repair && today > t.repair.until) t.repair = null;
+  const worth = [t.current - s.current, (t.repair?.value ?? 0) - (s.repair?.value ?? 0), t.freezes - s.freezes].find((x) => x !== 0) ?? 0;
+  if (worth < 0) return;
+  const longer = t.current > s.current, repaired = !!s.repair && !t.repair;
+  g.streak = t;
+  g.habit = again.habit;
+  if (longer) events.push({ type: 'streak', days: t.current, ...(repaired ? { repaired } : {}) });
+}
+
+/** A sensor that loses its way must never turn the totals into nonsense. */
+const amount = (v: number): number => (Number.isFinite(v) && v > 0 ? v : 0);
+
+/** A walk or ride belongs to the day it happened, even when it is found later. */
+export function finishMove(g: GameState, found: MoveLog, ctx: Ctx): Result {
+  const move: MoveLog = {
+    ...found, activeSec: amount(found.activeSec), steps: amount(found.steps), distanceM: amount(found.distanceM), climbM: amount(found.climbM),
+  };
   const c = copy(g, ctx.now);
   const events: RewardEvent[] = [];
   roll(c, ctx, events);
-  const h = c.habit;
-  const min = Math.max(0, move.activeSec) / 60;
-  const prior = h.today.moveMin;
-  h.today.moveMin += min;
+  const today = dayKey(ctx.now);
+  const started = Number.isFinite(move.startedAt) ? dayKey(move.startedAt) : today;
+  const late = started < today;
+  const stats = late ? pastDay(c, started) : c.habit.today;
+  const at = late ? move.startedAt : ctx.now;
+  const min = move.activeSec / 60;
+  const prior = stats.moveMin;
+  stats.moveMin += min;
   // Heuristic cap for moving: full XP for 60 minutes a day, half to 120, then none.
   const raw = moveXp(move) * capMult(prior, min, 60, 120);
-  addXp(c, raw, prior >= 120 ? 'Great effort. Time to rest' : 'Movement logged', ctx.now, events);
-  if (h.today.moveMin >= 8) countToday(c, dayKey(ctx.now), events);
+  addXp(c, raw, prior >= 120 ? 'Great effort. Time to rest' : 'Movement logged', at, events);
+  if (stats.moveMin >= 8) {
+    if (late) backfill(c, started, today, restsPerWeek(ctx.profile), events);
+    else countToday(c, today, events);
+  }
+  // read after the backfill: it can hand back a new one
+  const h = c.habit;
   if (prior < 120) {
-    h.totals.moveM += Math.max(0, move.distanceM);
-    h.totals.steps += Math.max(0, move.steps);
-    h.totals.climbM += Math.max(0, move.climbM);
-    progress(c, events, (kind) => (kind === 'moveMin' ? min : kind === 'steps' ? move.steps : 0));
+    h.totals.moveM += move.distanceM;
+    h.totals.steps += move.steps;
+    h.totals.climbM += move.climbM;
+    const add = (kind: string) => (kind === 'moveMin' ? min : kind === 'steps' ? move.steps : 0);
+    if (!late) progress(c.quests.list, events, add);
+    else if (h.before?.day === started) {
+      // that day's quests are no longer on screen, so finishing one pays out by itself
+      const done: RewardEvent[] = [];
+      progress(h.before.list, done, add);
+      for (const e of done) {
+        if (e.type !== 'quest') continue;
+        const q = h.before.list.find((x) => x.id === e.quest.id)!;
+        q.claimed = true;
+        events.push({ type: 'quest', quest: { ...q } });
+        addXp(c, q.xp, q.title, at, events);
+      }
+    }
     grantAchievements(c, {
       moveKm: Math.floor(h.totals.moveM / 1000), steps: h.totals.steps, xp: c.xp, streak: c.streak.best,
     }, ctx.now, events);

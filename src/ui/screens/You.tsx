@@ -12,6 +12,8 @@ import { sfx } from '../fx/sound';
 import { buzz } from '../fx/haptics';
 import Achievements from './you/Achievements';
 import SettingsBlock from './you/Settings';
+import About from './you/About';
+import Aches from './you/Aches';
 import DataZone from './you/DataZone';
 import { clearAssess } from './onboarding/assessSave';
 
@@ -66,6 +68,8 @@ export default function You() {
           <Link title="Hooked, on purpose" detail="Every trick this app uses, and the research" onClick={() => go({ name: 'science' })} />
         </nav>
         <AccountRow />
+        <About profile={profile} />
+        <Aches profile={profile} />
         <SettingsBlock profile={profile} />
         <DataZone />
       </div>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PoseFrame, PostureScan } from '../../types';
-import { EXERCISES } from '../../data/exercises';
+import type { PoseFrame, PostureIssue, PostureScan } from '../../types';
+import { EX } from '../../data/exercises';
+import { moveAllowed } from '../../engine';
 import { PoseCamera, createPostureScanner, type PoseStatus } from '../../vision';
 import { SIDE_IDX } from '../../vision/geometry';
 import { Hero } from '../components/Hero';
@@ -38,25 +39,25 @@ function draw(c: HTMLCanvasElement, f: PoseFrame, mirror: boolean) {
   for (const [x, y] of pts) { g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.fill(); }
 }
 
-export default function Posture() {
-  const scans = useApp((s) => s.scans);
+/** The side-on camera view. Saves the scan by itself. The muscle check offers the same one. */
+export function ScanCamera({ onScan, onStop }: { onScan: (scan: PostureScan) => void; onStop: () => void }) {
   const saveScan = useApp((s) => s.saveScan);
-  const go = useApp((s) => s.go);
-  const [on, setOn] = useState(false);
+  const [tries, setTries] = useState(0);
   const [status, setStatus] = useState<PoseStatus>('loading');
   const [detail, setDetail] = useState('');
   const [load, setLoad] = useState(0);
   const [hint, setHint] = useState('');
   const [progress, setProgress] = useState(0);
-  const [exercise, setExercise] = useState<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const cam = useRef<PoseCamera | null>(null);
+  const scanned = useRef(onScan); scanned.current = onScan;
   const [mirror, setMirror] = useState(true);
   const failed = status === 'denied' || status === 'nocamera' || status === 'failed';
+  useShot({ pose: 'stand', hidden: true });
 
   useEffect(() => {
-    if (!on || !video.current) return;
+    if (!video.current) return;
     const camera = (cam.current = new PoseCamera({ facing: 'user' }));
     const scanner = createPostureScanner();
     let spoken = '', done = false;
@@ -73,20 +74,15 @@ export default function Posture() {
         saveScan(r.scan);
         sfx('finish'); buzz('success'); say('Got it', { force: true });
         if (!useApp.getState().settings.calm) burst('chalk', innerWidth / 2, innerHeight * 0.35, 1.4);
-        setOn(false);
+        scanned.current(r.scan);
         window.scrollTo(0, 0);
       }
     }, (s, d, p) => { setStatus(s); if (d) setDetail(d); if (p !== undefined) setLoad(p); });
     return () => { done = true; camera.stop(); hush(); };
-  }, [on, saveScan]);
+  }, [tries, saveScan]);
 
-  const last = scans.at(-1), prev = scans.at(-2);
-
-  const gap = useGap('.po-fit', { top: 0.09, h: 0.45 });
-  useShot(on ? { pose: 'stand', hidden: true } : { pose: 'stand', yaw: 84, spin: true, rect: within(gap, 0.04, 0.975) });
-
-  if (on) return (
-    <Screen full title="Posture check" back={() => setOn(false)}>
+  return (
+    <Screen full title="Posture check" back={onStop}>
       <style>{`.po-view{position:relative;margin:0 calc(var(--pad)*-1);aspect-ratio:3/4;max-height:calc(100dvh - 296px);overflow:hidden;background:#0c0a09;color:#fff}
       .po-view video,.po-view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}`}</style>
 
@@ -105,7 +101,7 @@ export default function Posture() {
                 <Icon name="camera" size={40} />
                 <p className="cast h2">{status === 'denied' ? 'Camera is off' : status === 'nocamera' ? 'No camera here' : 'The camera stopped'}</p>
                 <p className="dim">{status === 'denied' ? 'Allow the camera for Strengthful in your settings, then try again. Pictures never leave your phone.' : detail || 'Try again in a moment.'}</p>
-                <Btn onClick={() => { setOn(false); setTimeout(() => setOn(true), 50); }}>Try again</Btn>
+                <Btn onClick={() => setTries((n) => n + 1)}>Try again</Btn>
               </div>
             )}
           </div>
@@ -116,10 +112,24 @@ export default function Posture() {
           )}
           <div className="row">
             {!failed && <Btn kind="soft" icon="flip" onClick={() => { setMirror((m) => !m); void cam.current?.flip(); }}>Flip camera</Btn>}
-            <Btn kind="bare" onClick={() => setOn(false)}>Stop</Btn>
+            <Btn kind="bare" onClick={onStop}>Stop</Btn>
           </div>
     </Screen>
   );
+}
+
+export default function Posture() {
+  const scans = useApp((s) => s.scans);
+  const go = useApp((s) => s.go);
+  const [on, setOn] = useState(false);
+  const [exercise, setExercise] = useState<string | null>(null);
+
+  const last = scans.at(-1), prev = scans.at(-2);
+
+  const gap = useGap('.po-fit', { top: 0.09, h: 0.45 });
+  useShot(on ? { pose: 'stand', hidden: true } : { pose: 'stand', yaw: 84, spin: true, rect: within(gap, 0.04, 0.975) });
+
+  if (on) return <ScanCamera onScan={() => setOn(false)} onStop={() => setOn(false)} />;
   return (
     <div className="fit po-fit" style={{ '--fit': '88dvh' } as React.CSSProperties}>
       <style>{FIT}</style>
@@ -136,28 +146,42 @@ export default function Posture() {
       </Hero>
       <div className="after">
         <Moves scan={last} onExercise={setExercise} />
-        <p className="small dim">A rough estimate from your phone camera. Good for watching your own trend. It is not a medical measurement. Pictures stay on your phone.</p>
+        <p className="small dim">A rough estimate from your phone camera, good for watching your own trend. It cannot see slouched shoulders, a twisted pelvis or your lower back, and it is not a medical measurement. Pictures stay on your phone.</p>
       </div>
       <ExerciseSheet id={exercise} onClose={() => setExercise(null)} />
     </div>
   );
 }
 
+/** moves that can help each thing someone says about how they stand, easiest first */
+const HELP: Record<PostureIssue, [string, string]> = {
+  headForward: ['chin-tuck', 'prone-y'], roundShoulders: ['prone-pulldown', 'wall-angel'],
+  hipsTipped: ['bridge', 'dead-bug'], hipsUneven: ['side-plank', 'bird-dog'], lowBack: ['bird-dog', 'bridge'],
+};
+
 function Moves({ scan, onExercise }: { scan?: PostureScan; onExercise: (id: string) => void }) {
-  const sh = Math.round(scan?.shoulderForward ?? 0);
-  const help = (sh > 6 ? ['wallAngel', 'chinTuck'] : ['chinTuck', 'proneY']).map((a) => EXERCISES.find((e) => e.anim === a)).filter((e) => !!e);
+  const profile = useApp((s) => s.profile), brain = useApp((s) => s.brain);
+  const lean = Math.round(scan?.shoulderForward ?? 0);
+  const said = profile?.posture ?? [];
+  // what they told me first, then what the camera saw, then moves that suit most people; never one that pain or gear rules out
+  const wanted = [...said.map((i) => HELP[i][0]), ...(scan && scan.headForward > 8 ? ['chin-tuck'] : []), ...said.map((i) => HELP[i][1]), 'chin-tuck', 'prone-y', 'wall-angel', 'bird-dog', 'bridge'];
+  const help = [...new Set(wanted)].filter((id) => profile && brain && moveAllowed(brain, profile, id, Date.now())).slice(0, 2).map((id) => EX[id]!);
   return (
     <section>
-      {scan && <p style={{ marginBottom: 20 }}>{sh <= 4 ? 'Your shoulders are stacked over your hips.' : `Your shoulders sit ${sh} degrees ahead of your hips.`}</p>}
-      <h2 className="cast h2">Two moves that help</h2>
-      <div className="lines">
-        {help.map((e) => (
-          <button key={e.id} type="button" className="item" onClick={() => { sfx('tap'); onExercise(e.id); }}>
-            <Still shot={{ pose: e.anim, still: 0.5, muscles: e.muscles }} w={92} />
-            <span className="grow"><span className="cast h2" style={{ display: 'block' }}>{e.name}</span><span className="small">{e.why}</span></span>
-          </button>
-        ))}
-      </div>
+      {scan && <p style={{ marginBottom: 20 }}>{lean <= 4 ? 'Your upper body stands over your hips.' : `Your upper body leans ${lean} degrees ahead of your hips.`}</p>}
+      {profile?.doctorSaid ? <p>You told me a doctor gave you advice. Follow that first.</p> : help.length > 0 && (
+        <>
+          <h2 className="cast h2">{help.length > 1 ? 'Two moves that can help' : 'A move that can help'}</h2>
+          <div className="lines">
+            {help.map((e) => (
+              <button key={e.id} type="button" className="item" onClick={() => { sfx('tap'); onExercise(e.id); }}>
+                <Still shot={{ pose: e.anim, still: 0.5, muscles: e.muscles }} w={92} />
+                <span className="grow"><span className="cast h2" style={{ display: 'block' }}>{e.name}</span><span className="small">{e.why}</span></span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </section>
   );
 }

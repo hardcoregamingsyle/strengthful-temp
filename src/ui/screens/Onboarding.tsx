@@ -1,20 +1,24 @@
 import { useEffect, useState } from 'react';
-import type { AnimKey, Equipment, Gender, Goal, Muscle, SoreSpot } from '../../types';
+import type { AnimKey, Equipment, Gender, Goal, SoreSpot } from '../../types';
 import { EX } from '../../data/exercises';
 import { Btn, Chip, Choice, Slider, Stepper } from '../components/kit';
+import { Icon } from '../components/icons';
 import { WORLD_ORDER, borrow, type Shot } from '../stage';
 import { useAuth } from '../../auth/auth';
 import { sfx, unlockAudio } from '../fx/sound';
 import { buzz } from '../fx/haptics';
-import { useDraft, type Draft } from './onboarding/draft';
+import { toProfile, useDraft, type Draft } from './onboarding/draft';
+import { addPain } from '../../engine';
+import { painDetail, permitted } from '../../engine/spots';
 import { Frame } from './onboarding/parts';
 import { useTest } from './onboarding/TestStep';
+import type { Hurt } from './workout/Hurt';
 import { HeightStep, WeightStep } from './onboarding/BodyStep';
 import { Reveal } from './onboarding/Reveal';
+import { POSTURE, PainPicker, SPOTS, SPOT_LOOK, SPOT_NAME, answered, isDull } from './onboarding/pain';
 
 const GOALS: [Goal, string][] = [['strength', 'Get stronger'], ['muscle', 'Build muscle'], ['posture', 'Stand taller'], ['stamina', 'Run longer'], ['energy', 'More energy'], ['presence', 'Look intimidating']];
 const GEAR: [Equipment, string][] = [['chair', 'Chair'], ['table', 'Table'], ['wall', 'Wall'], ['bar', 'Pull-up bar'], ['band', 'Resistance band'], ['dumbbell', 'Dumbbell'], ['backpack', 'Backpack']];
-const SORE: [SoreSpot, string][] = [['knee', 'Knee'], ['shoulder', 'Shoulder'], ['wrist', 'Wrist'], ['elbow', 'Elbow'], ['lowerBack', 'Lower back'], ['neck', 'Neck'], ['ankle', 'Ankle']];
 const GENDERS: [Gender, string][] = [['man', 'Man'], ['woman', 'Woman'], ['unsaid', 'Rather not say']];
 const EXPERIENCE = ['Never really trained', 'Tried it a few times', 'Train now and then', 'Train most weeks', 'Train hard every week'];
 const ANCHORS = ['wake up', 'brush my teeth', 'get home', 'finish homework', 'finish work', 'have dinner'];
@@ -30,17 +34,15 @@ const GOAL_POSE: Record<Goal, Shot> = {
 const GEAR_POSE: Record<Equipment, AnimKey> = { chair: 'dipChair', table: 'rowTable', wall: 'wallSit', bar: 'pullup', band: 'towelCurl', dumbbell: 'towelCurl', backpack: 'rowBackpack' };
 const KINDS: AnimKey[] = ['pushupWall', 'pushupKnee', 'pushup'];
 
-/** what the statue paints when a spot hurts, and the side it turns to show it */
-const SPOT: Record<SoreSpot, [Muscle, number]> = { knee: ['quads', 20], shoulder: ['shoulders', 35], wrist: ['forearms', 25], elbow: ['forearms', 60], lowerBack: ['lowerBack', 160], neck: ['neck', 30], ankle: ['calves', 140] };
-
 const clock = (h: number) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
 const flip = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
-const stepsFor = (d: Draft) => [
-  'welcome', 'name', 'age', 'gender', 'height', 'weight', 'goals', 'gear', 'sore', 'pushups', 'squats', 'plank',
-  ...(d.equipment.includes('bar') ? ['pullups', 'hang'] : []),
-  'experience', 'jog', 'time', 'anchor', 'why', 'reveal',
-];
+/** A test is a best effort, so it is left out by the same pain rules as in the muscle check. */
+function fine(d: Draft) {
+  const now = Date.now(), pain = painDetail({ ...toProfile(d, now), sore: [] }, now);
+  return (id: string) => permitted(EX[id]!, pain, d.equipment);
+}
+const PUSHUP = { wall: 'pushup-wall', knee: 'pushup-knee', full: 'pushup' } as const;
 
 const TESTS = {
   pushups: { key: 'pushups', ex: 'pushup', title: 'Now push-ups', sub: 'As many as you can with good form. Stop when it gets shaky.', start: 5, unit: 'reps' },
@@ -50,17 +52,44 @@ const TESTS = {
   hang: { key: 'hangSec', ex: 'hang', title: 'How long can you hang?', sub: 'Just hold the bar with straight arms.', start: 15, unit: 'seconds' },
 } as const;
 
+const stepsFor = (d: Draft) => {
+  const ok = fine(d);
+  // once "it hurts" has ended the testing, only the answers already given stay on the list
+  const ask = (step: keyof typeof TESTS, ex: string) => (ok(ex) && (!d.noTests || d[TESTS[step].key] !== undefined) ? [step] : []);
+  return [
+    'welcome', 'name', 'gender', 'height', 'weight', 'goals', 'gear', 'sore', ...d.sore.map((s) => `pain:${s}`), 'doctor', 'posture',
+    ...ask('pushups', 'pushup-wall'), ...ask('squats', 'squat'), ...ask('plank', 'plank'),
+    ...(d.equipment.includes('bar') ? [...ask('pullups', 'pullup'), ...ask('hang', 'hang')] : []),
+    'experience', 'jog', 'time', 'anchor', 'why', 'reveal',
+  ];
+};
+
+/** "It hurts" during a test: the answers it changes, and the screen to be on afterwards. */
+function hurtDraft(d: Draft, h: Exclude<Hurt, { what: 'burn' }>): Partial<Draft> {
+  let change: Partial<Draft> = { noTests: true };
+  if (h.what !== 'emergency') {
+    // the same rule as everywhere else: a mild note never wipes out a serious one
+    const now = Date.now(), old = d.pain[h.spot];
+    const kept = addPain(answered(old) ? [{ spot: h.spot, ...old, t: now }] : [], { spot: h.spot, kind: h.what, level: h.level, t: now }).at(-1)!;
+    change = {
+      sore: d.sore.includes(h.spot) ? d.sore : [...d.sore, h.spot], noPain: false,
+      pain: { ...d.pain, [h.spot]: { kind: kept.kind, level: kept.level } }, noTests: d.noTests || !!h.end,
+    };
+  }
+  // a mild ache stays on this test; anything worse, or a test that is now off the list, moves on
+  const was = stepsFor(d), now = stepsFor({ ...d, ...change });
+  const mild = h.what !== 'emergency' && isDull(h.what) && h.level < 3;
+  const step = mild && now.includes(d.step) ? d.step : was.slice(was.indexOf(d.step) + 1).find((s) => now.includes(s))!;
+  return { ...change, step };
+}
+
 type Nav = { d: Draft; set: (p: Partial<Draft>) => void; done: number; total: number; back?: () => void; next: () => void };
 
 function Test({ id, d, set, next, done, total, back }: Nav & { id: keyof typeof TESTS }) {
-  const t = TESTS[id];
-  const kind = d.pushupKind;
-  const exId = id === 'pushups' ? (kind === 'wall' ? 'pushup-wall' : kind === 'knee' ? 'pushup-knee' : 'pushup') : t.ex;
-  const exercise = EX[exId];
+  // a push-up picked before a spot was marked as hurt is asked again
+  const ok = fine(d), kind = d.pushupKind && ok(PUSHUP[d.pushupKind]) ? d.pushupKind : null;
   const [k, setK] = useState(1);
   useEffect(() => { if (id !== 'pushups' || kind) return; const t = setInterval(() => setK((n) => (n + 1) % 3), 2600); return () => clearInterval(t); }, [id, kind]);
-  const test = useTest({ exercise, value: d[t.key], start: t.start, unit: t.unit, onSave: (v) => { set({ [t.key]: v }); next(); } });
-  if (test.overlay) return test.overlay;
 
   if (id === 'pushups' && !kind) {
     return (
@@ -68,14 +97,29 @@ function Test({ id, d, set, next, done, total, back }: Nav & { id: keyof typeof 
         footer={<Btn kind="bare" onClick={() => { set({ pushups: null }); next(); }}>Not sure</Btn>}>
         <div className="stack">
           <Choice title="Against a wall" detail="Standing, hands on the wall" onClick={() => set({ pushupKind: 'wall' })} />
-          <Choice title="On my knees" detail="Knees down, chest to the floor" onClick={() => set({ pushupKind: 'knee' })} />
-          <Choice title="Full push-up" detail="On your toes, chest to the floor" onClick={() => set({ pushupKind: 'full' })} />
+          {ok('pushup-knee') && <Choice title="On my knees" detail="Knees down, chest to the floor" onClick={() => set({ pushupKind: 'knee' })} />}
+          {ok('pushup') && <Choice title="Full push-up" detail="On your toes, chest to the floor" onClick={() => set({ pushupKind: 'full' })} />}
         </div>
       </Frame>
     );
   }
+  const exId = id === 'pushups' ? PUSHUP[kind!] : TESTS[id].ex;
+  // a new screen for each move, so nothing typed or counted for one is offered for another
+  return <Ask key={exId} id={id} kind={kind} d={d} set={set} next={next} done={done} total={total} back={back} />;
+}
+
+function Ask({ id, kind, d, set, next, done, total, back }: Nav & { id: keyof typeof TESTS; kind: Draft['pushupKind'] }) {
+  const t = TESTS[id];
+  const exercise = EX[id === 'pushups' ? PUSHUP[kind!] : t.ex];
+  const push = id === 'pushups';
+  const test = useTest({
+    exercise, value: push && d.pushupsFor && d.pushupsFor !== kind ? undefined : d[t.key], start: t.start, unit: t.unit,
+    onSave: (v) => { set({ [t.key]: v, ...(push ? { pushupsFor: kind! } : {}) }); next(); },
+    onHurt: (h) => { if (h.what !== 'burn') set(hurtDraft(d, h)); },
+  });
+  if (test.overlay) return test.overlay;
   return (
-    <Frame done={done} total={total} back={id === 'pushups' ? () => set({ pushupKind: null }) : back} title={id === 'pushups' ? exercise.name + 's' : t.title} sub={t.sub} footer={test.footer}
+    <Frame done={done} total={total} back={push ? () => set({ pushupKind: null }) : back} title={push ? exercise.name + 's' : t.title} sub={t.sub} footer={test.footer} again={test.big !== undefined}
       big={test.big} scene={{ pose: exercise.anim, muscles: exercise.muscles, spin: true }}>
       {test.body}
     </Frame>
@@ -86,7 +130,8 @@ export default function Onboarding() {
   const [d, set] = useDraft();
   const status = useAuth((s) => s.status);
   const steps = stepsFor(d);
-  const i = Math.max(0, steps.indexOf(d.step));
+  // nothing is asked before the tick, whatever step was saved
+  const i = d.ok13 ? Math.max(0, steps.indexOf(d.step)) : 0;
   const step = steps[i];
   useEffect(() => { window.scrollTo(0, 0); }, [step]);
 
@@ -110,7 +155,11 @@ export default function Onboarding() {
       return (
         <Frame {...frame} big={0} scene={{ pose: 'flex', yaw: 12, spin: true }} title={<>You start as clay.<br />You end as gold.</>} sub="15 minutes a day, a coach that sees your form, a plan that bends to your day."
           footer={<>
-            <Btn size="lg" block silent onClick={() => { unlockAudio(); next(); }}>Start</Btn>
+            <button type="button" role="checkbox" aria-checked={d.ok13} className="choice ob-tick" onClick={() => { sfx('tap'); buzz('light'); set({ ok13: !d.ok13 }); }}>
+              <i aria-hidden>{d.ok13 && <Icon name="check" size={20} />}</i>
+              <span className="h3">I'm 13 or older, or a parent is with me</span>
+            </button>
+            <Btn size="lg" block silent disabled={!d.ok13} onClick={() => { unlockAudio(); next(); }}>Start</Btn>
             {status !== 'off' && <Btn kind="bare" onClick={() => useAuth.getState().ask(true)}>I already have an account</Btn>}
           </>} />
       );
@@ -119,18 +168,6 @@ export default function Onboarding() {
         <Frame {...frame} big={d.name.trim().toUpperCase()} scene={{ pose: d.name.trim().length > 1 ? 'flex' : 'wave', yaw: 8 }} title="What should I call you?" footer={go('Continue', !d.name.trim())}>
           <input className="field" aria-label="Your name" placeholder="Your name" autoFocus maxLength={30} autoComplete="given-name" enterKeyHint="next"
             value={d.name} onChange={(e) => set({ name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && d.name.trim()) next(); }} />
-        </Frame>
-      );
-    case 'age':
-      return (
-        <Frame {...frame} title={`How old are you, ${d.name.trim()}?`} sub="Your plan and your rest days depend on it." big={d.age} scene={{ pose: 'stand', spin: true }} footer={go('Continue', d.age < 13 && !d.guardian)}>
-          <div className="ob-dial"><Stepper label="Age" value={d.age} min={8} max={95} unit="years old" onChange={(age) => set({ age })} /></div>
-          {d.age < 13 && (
-            <label className="panel ob-check slidein">
-              <input type="checkbox" required checked={d.guardian} onChange={(e) => { sfx('tap'); buzz('light'); set({ guardian: e.target.checked }); }} />
-              <span className="h3">My parent or guardian is setting this up with me</span>
-            </label>
-          )}
         </Frame>
       );
     case 'gender':
@@ -167,15 +204,37 @@ export default function Onboarding() {
       );
     case 'sore':
       return (
-        <Frame {...frame} title="Does anything hurt?" sub="I will leave out moves that bother it." footer={go('Continue', !d.sore.length && !d.noPain)}
-          scene={{ pose: d.noPain ? 'proud' : 'stand', yaw: d.sore.length ? SPOT[d.sore.at(-1)!][1] : 10, muscles: Object.fromEntries(d.sore.map((s) => [SPOT[s][0], 1])), spin: true }}>
+        <Frame {...frame} title="Does anything hurt?" sub="Tap the spots. Next I ask what each one is like." footer={go('Continue', !d.sore.length && !d.noPain)}
+          scene={{ pose: d.noPain ? 'proud' : 'stand', yaw: d.sore.length ? SPOT_LOOK[d.sore.at(-1)!][1] : 10, muscles: Object.fromEntries(d.sore.map((s) => [SPOT_LOOK[s][0], 1])), spin: true }}>
           <div className="ob-chips">
             <Chip on={d.noPain} onClick={() => set({ noPain: !d.noPain, sore: [] })}>Nothing hurts</Chip>
-            {SORE.map(([s, label]) => <Chip key={s} on={d.sore.includes(s)} onClick={() => set({ sore: flip(d.sore, s), noPain: false })}>{label}</Chip>)}
+            {SPOTS.map(([s, label]) => <Chip key={s} on={d.sore.includes(s)} onClick={() => set({ sore: flip(d.sore, s), noPain: false })}>{label}</Chip>)}
           </div>
-          <p className="small dim">If you have a heart condition or were told not to exercise, ask a doctor first.</p>
         </Frame>
       );
+    case 'doctor':
+      return (
+        <Frame {...frame} title="Has a doctor told you to avoid any exercise?" sub="Surgery on your back or a joint counts too." scene={{ pose: 'stand', yaw: 16, spin: true }} footer={d.doctor !== null ? go() : undefined}>
+          <div className="ob-grid">
+            <Choice title="No" on={d.doctor === false} onClick={() => { set({ doctor: false, step: steps[i + 1] }); buzz('medium'); }} />
+            <Choice title="Yes" on={d.doctor === true} onClick={() => set({ doctor: true })} />
+          </div>
+          <p className="small" role="status">{d.doctor ? 'Do what they told you, even if I suggest something else.' : 'Heart condition? Ask a doctor before you start.'}</p>
+        </Frame>
+      );
+    case 'posture': {
+      const last = POSTURE.find(([id]) => id === d.posture.at(-1));
+      return (
+        <Frame {...frame} tight title="Anything off about how you stand or sit?" sub="Tap all that fit. A camera cannot see a twisted pelvis, so your word counts."
+          footer={go('Continue', !d.posture.length && !d.noPosture)}
+          scene={{ pose: d.noPosture ? 'proud' : 'stand', yaw: last?.[3] ?? 40, muscles: Object.fromEntries(POSTURE.filter(([id]) => d.posture.includes(id)).flatMap(([, , m]) => m.map((x) => [x, 1]))), spin: true }}>
+          <div className="ob-chips">
+            <Chip on={d.noPosture} onClick={() => set({ noPosture: !d.noPosture, posture: [] })}>Nothing</Chip>
+            {POSTURE.map(([id, label]) => <Chip key={id} on={d.posture.includes(id)} onClick={() => set({ posture: flip(d.posture, id), noPosture: false })}>{label}</Chip>)}
+          </div>
+        </Frame>
+      );
+    }
     case 'pushups': case 'squats': case 'plank': case 'pullups': case 'hang':
       return <Test key={step} id={step} {...nav} />;
     case 'experience':
@@ -239,7 +298,19 @@ export default function Onboarding() {
             value={d.whyText} onChange={(e) => set({ whyText: e.target.value })} />
         </Frame>
       );
-    default:
-      return <Reveal draft={d} total={total} back={back!} />;
+    case 'reveal':
+      return <Reveal draft={d} asked={steps} total={total} back={back!} />;
+    default: {
+      // one screen for each spot that was tapped
+      const spot = step!.slice('pain:'.length) as SoreSpot, value = d.pain[spot] ?? {};
+      return (
+        <Frame key={step} {...frame} tight title={`Your ${SPOT_NAME[spot].toLowerCase()}. What is it like?`}
+          footer={go('Continue', !answered(value))} scene={{ pose: 'stand', yaw: SPOT_LOOK[spot][1], muscles: { [SPOT_LOOK[spot][0]]: 1 }, spin: true }}>
+          <PainPicker spot={spot} value={value} onChange={(v) => set({ pain: { ...d.pain, [spot]: v } })}
+            /* picking "how much" is the last tap, so it moves on by itself */
+            onLevel={value.kind && isDull(value.kind) ? next : undefined} />
+        </Frame>
+      );
+    }
   }
 }

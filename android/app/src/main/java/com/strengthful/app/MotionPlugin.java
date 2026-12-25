@@ -64,7 +64,7 @@ public class MotionPlugin extends Plugin {
         call.resolve(new JSObject().put("notifications", notificationsOn()));
     }
 
-    /** data: base64 records of double t, float x, y, z from file `file`; read on from `seq` and `off`. */
+    /** data: base64 records (see MotionStore) from file `file`; read on from `seq` and `off`. */
     @PluginMethod
     public void drain(PluginCall call) {
         MotionService.hurry();
@@ -107,6 +107,7 @@ public class MotionPlugin extends Plugin {
         r.put("running", MotionService.running());
         r.put("sampling", MotionService.isSampling());
         r.put("sensor", sensors != null && sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null);
+        r.put("barometer", sensors != null && sensors.getDefaultSensor(Sensor.TYPE_PRESSURE) != null);
         r.put("notifications", notificationsOn());
         return r;
     }

@@ -1,5 +1,6 @@
 import type { Achievement, GameState, MoveLog, SessionLog } from '../types';
 import { EX } from '../data/exercises';
+import { habitOf } from './state';
 
 export type Metric = 'sessions' | 'streak' | 'cleanReps' | 'minutes' | 'xp' | 'moveKm' | 'steps' | 'golden' | 'combo' | 'early' | 'posture' | 'items' | 'patterns';
 export interface AchievementDef { id: string; title: string; detail: string; goal: number; metric: Metric }
@@ -35,11 +36,12 @@ export const ACHIEVEMENTS: AchievementDef[] = [
 
 export function metrics(g: GameState, sessions: SessionLog[], totals: { moveM: number; steps: number }): Record<Metric, number> {
   const sets = sessions.flatMap((s) => s.sets);
+  const old = habitOf(g)?.archive;
   const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
   return {
     sessions: sessions.length,
     streak: g.streak.best,
-    cleanReps: sum(sets.map((s) => s.cleanReps ?? 0)),
+    cleanReps: sum(sets.map((s) => s.cleanReps ?? 0)) + (old?.cleanReps ?? 0),
     minutes: Math.floor(sum(sessions.map((s) => Math.max(0, s.endedAt - s.startedAt))) / 60000),
     xp: g.xp,
     moveKm: Math.floor(totals.moveM / 1000),
@@ -47,9 +49,9 @@ export function metrics(g: GameState, sessions: SessionLog[], totals: { moveM: n
     golden: sum(sessions.map((s) => s.goldenReps)),
     combo: Math.max(0, ...sessions.map((s) => s.bestCombo)),
     early: sessions.filter((s) => new Date(s.startedAt).getHours() < 9).length,
-    posture: sets.filter((s) => EX[s.exerciseId]?.pattern === 'posture' || EX[s.exerciseId]?.role === 'mobility').length,
+    posture: sets.filter((s) => EX[s.exerciseId]?.pattern === 'posture' || EX[s.exerciseId]?.role === 'mobility').length + (old?.posture ?? 0),
     items: g.items.length,
-    patterns: new Set(sets.map((s) => EX[s.exerciseId]?.pattern).filter((p) => p && p !== 'engine')).size,
+    patterns: new Set([...(old?.patterns ?? []), ...sets.map((s) => EX[s.exerciseId]?.pattern)].filter((p) => p && p !== 'engine')).size,
   };
 }
 

@@ -20,7 +20,7 @@ const WEEK_GOAL = 150;
 
 /** What the top of the screen says, and the one button it may need. */
 function say(a: Auto, today: number, native: boolean): { title: string; text: string; button?: string } {
-  if (a.status === 'ask') return { title: 'Let it notice by itself?', text: native ? 'Walks, jogs, runs and rides count with no Start button. Android shows one quiet notification, so you always know when it is on.' : 'Walks, jogs, runs and rides count with no Start button. Your phone will ask to share its motion readings.', button: 'Turn it on' };
+  if (a.status === 'ask') return { title: 'Let it notice by itself?', text: native ? 'Walks, hikes, jogs, runs and rides count with no Start button. Android shows one quiet notification, so you always know when it is on.' : 'Walks, jogs, runs and rides count with no Start button. Your phone will ask to share its motion readings.', button: 'Turn it on' };
   if (a.status === 'off') return { title: 'Automatic tracking is off', text: 'Nothing is being counted. Turn it on and walks and rides count by themselves.', button: 'Turn it on' };
   if (a.status === 'unavailable') return { title: 'No motion sensor here', text: 'Open Strengthful on your phone to count walks and rides. You can still try it with sample data below.' };
   if (a.status === 'blocked') return { title: native ? 'Tracking could not start' : 'Motion access is off', text: native ? 'Your phone would not let it run just now. Try again.' : 'Allow motion access in your browser settings, then try again.', button: 'Try again' };
@@ -78,6 +78,7 @@ export default function Move() {
           {auto.status !== 'unavailable' && <Toggle on={auto.status === 'on'} onChange={(v) => void setAuto(v)} title="Notice movement by itself"
             detail={auto.status !== 'on' ? 'Off. Nothing is recorded' : native ? 'On, with the screen off too. It shows one quiet notification' : 'On while this page is open. The installed app also counts with the screen off'} />}
           {native && auto.status === 'on' && !auto.notifications && <p className="small dim" style={{ marginTop: 10 }}>Notifications are off for this app, so you will not see that one. Counting still works.</p>}
+          {native && auto.status === 'on' && !auto.barometer && <p className="small dim" style={{ marginTop: 10 }}>This phone cannot feel height, so hill walks count as walks.</p>}
         </section>
         <section className="stack">
           <h2 className="cast h2">{week >= WEEK_GOAL ? `${week} minutes. Your heart got its week` : week ? `${week} of ${WEEK_GOAL} minutes this week` : `${WEEK_GOAL} minutes makes a strong week`}</h2>
@@ -91,7 +92,7 @@ export default function Move() {
             {recent.map((m) => (
               <li key={m.id} className="item">
                 <Still shot={{ pose: m.kind === 'walk' || m.kind === 'hike' ? 'walk' : 'run', yaw: 62, still: 0.3 }} w={64} />
-                <span className="grow"><span className="h3" style={{ display: 'block' }}>{KIND[m.kind]}</span><span className="small dim">{new Date(m.startedAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}, {new Date(m.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}{m.distanceM > 0 && `, ${fmtKm(m.distanceM)}`}</span></span>
+                <span className="grow"><span className="h3" style={{ display: 'block' }}>{KIND[m.kind]}</span><span className="small dim">{new Date(m.startedAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}, {new Date(m.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}{m.distanceM > 0 && `, ${fmtKm(m.distanceM)}`}{m.kind === 'hike' && m.climbM > 0 && `, ${m.climbM}\u00a0m\u00a0up`}</span></span>
                 <span className="cast num" style={{ fontSize: 32 }}>{fmtTime(m.activeSec)}</span>
               </li>
             ))}

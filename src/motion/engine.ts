@@ -2,9 +2,12 @@ import type { ActivityKind, GeoSample, LiveMotion, MotionFeatures, MotionLabel, 
 import { FS, HOP, WIN, clamp, lpAlpha, mean } from './dsp';
 import { thighFeatures } from './features';
 import { LABELS, classify, explain, pedalling, type Probs } from './classify';
+import { Climb } from './climb';
+import { Trip, type Window } from './tally';
 
 type V3 = [number, number, number];
 const DT = 1000 / FS;
+type Log = Omit<MoveLog, 'id' | 'xp'>;
 const KINDS: ActivityKind[] = ['walk', 'jog', 'run', 'cycle', 'hike'];
 const isActive = (l: MotionLabel): l is ActivityKind => (KINDS as MotionLabel[]).includes(l);
 const isFoot = (l: MotionLabel): boolean => l === 'walk' || l === 'jog' || l === 'run' || l === 'hike';
@@ -45,31 +48,27 @@ export class MotionEngine {
   private speed: number | null = null;
   private speedT = 0;
   private alts: { t: number; alt: number }[] = [];
-  private usedGps = false;
+  private climbRef: number | null = null;
+  // air pressure, which tells hills apart where the phone has it
+  private air = new Climb();
   // output
   private probs: Probs[] = [];
   private label: MotionLabel = 'unsure';
   private conf = 0;
   private feats = emptyFeatures();
   private cadence = 0;
-  private distance = 0;
-  private climbM = 0;
-  private climbRef: number | null = null;
-  private activeSec = 0;
   private rejectedSec = 0;
-  private kindSec: Record<ActivityKind, number> = { walk: 0, jog: 0, run: 0, cycle: 0, hike: 0 };
-  private cadSum = 0;
-  private cadN = 0;
+  private trip: Trip;
   private lastPedal = -1e15;
   private saddle: V3 = [0, 0, 1];
   private pedalStreak = 0;
-  private held: { kind: ActivityKind; sec: number; hz: number }[] = [];
+  private held: Window[] = [];
   private activeStreak = 0;
-  private from: number | null = null;
-  private to = 0;
 
-  constructor(o: { heightCm: number | null }) {
+  /** With `onSplit`, a lasting change between walking, running and riding ends one outing and starts the next. */
+  constructor(o: { heightCm: number | null; onSplit?: (done: Log) => void }) {
     this.height = (o.heightCm ?? 170) / 100;
+    this.trip = new Trip(o.onSplit);
   }
 
   /** Recent vertical acceleration for a live chart. */
@@ -77,8 +76,12 @@ export class MotionEngine {
 
   /** When the first and the last counted movement happened (ms), and how many seconds counted in between. */
   span(): { from: number; to: number; activeSec: number } | null {
-    return this.from === null ? null : { from: this.from, to: this.to, activeSec: this.activeSec };
+    const { from, to, activeSec } = this.trip;
+    return from === null ? null : { from, to, activeSec };
   }
+
+  /** Air pressure, hPa. */
+  pushPressure(t: number, hPa: number): void { this.air.add(t, hPa); }
 
   pushMotion(s: MotionSample): void {
     if (![s.ax, s.ay, s.az].every(Number.isFinite)) return;
@@ -139,7 +142,7 @@ export class MotionEngine {
   private tick(t: number): void {
     const th = thighFeatures(this.raw);
     const speed = this.speed !== null && t - this.speedT < 5000 ? this.speed : null;
-    const climb = this.climbRate(t);
+    const climb = this.air.has ? this.air.rate(t) : this.climbRate(t);
     const pedal = pedalling(th);
     this.pedalStreak = pedal > 0.5 ? this.pedalStreak + 1 : 0;
     // legs resting on a bike: the road still shakes and the thigh stays where it was
@@ -168,23 +171,18 @@ export class MotionEngine {
     const jitter = beat ? Math.sqrt(mean(this.beats.map((b) => (b - beat) ** 2))) / beat : 0;
     this.feats = { rms: th.rms, domHz: hz, rhythm: th.regular, highBand: th.highBand, bounce: th.bounce, jitter, speed, climb };
     this.cadence = isActive(best) ? hz * 60 : 0;
+    const rose = this.air.step(t, isActive(best), isFoot(best));
 
     if (isActive(best)) {
+      // steps come from the steady beat times the time it lasted, which misses no soft footfall
+      const beatHz = onFoot ? th.stepHz : 0;
+      const metres = beatHz && !this.gpsGood(t) ? dt * beatHz * strideOf(best, beatHz, this.height) : 0;
+      this.held.push({ t, sec: dt, kind: best, steps: dt * beatHz, metres, climb: rose, cadence: this.cadence, turned: this.rejectedSec });
       // time counts only after 3 accepted windows in a row, then retroactively
-      this.held.push({ kind: best, sec: dt, hz: onFoot ? th.stepHz : 0 });
       if (++this.activeStreak >= 3) {
-        this.from ??= t - this.held.reduce((n, h) => n + h.sec, 0) * 1000;
-        this.to = t;
-        for (const h of this.held) {
-          this.activeSec += h.sec;
-          this.kindSec[h.kind] += h.sec;
-          // steps come from the steady beat times the time it lasted, which misses no soft footfall
-          this.steps += h.sec * h.hz;
-          if (!this.gpsGood(t)) this.distance += h.hz ? h.sec * h.hz * strideOf(h.kind, h.hz, this.height) : 0;
-        }
+        for (const w of this.held) this.trip.add(w);
         this.held = [];
       }
-      if (this.cadence) { this.cadSum += this.cadence; this.cadN++; }
     } else {
       if (best === 'vehicle' || best === 'shake') this.rejectedSec += dt;
       this.held = [];
@@ -215,11 +213,12 @@ export class MotionEngine {
     this.lastFix = g;
     const l = this.label;
     if (!isActive(l)) { this.anchor = null; return; }
-    if (g.alt !== null && this.alts.length >= 5) {
+    // air pressure, where there is any, measures height far better than GPS
+    if (!this.air.has && g.alt !== null && this.alts.length >= 5) {
       // count climbs in 3 m steps of smoothed altitude so GPS noise does not add up
       const alt = mean(this.alts.slice(-10).map((a) => a.alt));
       if (this.climbRef === null || alt < this.climbRef) this.climbRef = alt;
-      else if (alt - this.climbRef >= 3) { this.climbM += alt - this.climbRef; this.climbRef = alt; }
+      else if (alt - this.climbRef >= 3) { this.trip.now.climb += alt - this.climbRef; this.climbRef = alt; }
     }
     if (!this.anchor) { this.anchor = g; return; }
     const d = metres(this.anchor, g);
@@ -228,7 +227,7 @@ export class MotionEngine {
     if (d > max * secs + g.acc * 2) { this.anchor = g; return; } // jump
     // wait until the move is bigger than the position noise
     if (d >= Math.max(8, g.acc * 1.5)) {
-      if (d / secs <= max) { this.distance += d; this.usedGps = true; }
+      if (d / secs <= max) { this.trip.now.distance += d; this.trip.now.usedGps = true; }
       this.anchor = g;
     }
   }
@@ -237,36 +236,22 @@ export class MotionEngine {
     return {
       label: this.label,
       confidence: this.conf,
-      steps: Math.round(this.steps),
+      steps: Math.round(this.trip.steps),
       cadence: this.cadence,
-      distanceM: this.distance,
-      climbM: this.climbM,
-      activeSec: this.activeSec,
+      distanceM: this.trip.distance,
+      climbM: this.trip.climb,
+      activeSec: this.trip.activeSec,
       rejectedSec: this.rejectedSec,
       features: { ...this.feats },
       why: explain(this.label, this.feats, this.cadence),
     };
   }
 
-  /** The kind that took the most time. */
-  kind(): ActivityKind {
-    return KINDS.reduce((a, b) => (this.kindSec[b] > this.kindSec[a] ? b : a));
-  }
-
-  finish(): Omit<MoveLog, 'id' | 'xp'> | null {
-    if (this.from === null || this.activeSec < 20) return null;
-    return {
-      startedAt: Math.round(this.from),
-      endedAt: Math.round(this.to),
-      kind: this.kind(),
-      steps: Math.round(this.steps),
-      distanceM: Math.round(this.distance),
-      climbM: Math.round(this.climbM),
-      activeSec: Math.round(this.activeSec),
-      rejectedSec: Math.round(this.rejectedSec),
-      avgCadence: Math.round(this.cadN ? this.cadSum / this.cadN : 0),
-      usedGps: this.usedGps,
-    };
+  /** The outing going on, as one record. */
+  finish(): Log | null {
+    const all = this.trip.all();
+    if (all.from === null || all.activeSec < 20) return null;
+    return all.log(this.rejectedSec);
   }
 
   /** Time of the newest reading given to the engine. */

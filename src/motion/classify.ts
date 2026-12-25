@@ -11,7 +11,7 @@ export const LABELS: MotionLabel[] = ['still', 'walk', 'jog', 'run', 'cycle', 'h
 export interface Context {
   /** m/s from GPS, null if none */
   speed: number | null;
-  /** metres climbed a minute, null if unknown */
+  /** metres climbed a minute (by air pressure: 0 unless it has gone on for two minutes), null if unknown */
   climb: number | null;
   /** windows in a row that looked like pedalling; one lucky bus bounce is not enough */
   pedalStreak: number;
@@ -108,7 +108,7 @@ export function explain(label: MotionLabel, f: MotionFeatures, cadence: number):
     case 'walk': return `Your leg is swinging at an easy ${n} steps a minute.`;
     case 'jog': return `Bouncier landings and ${n} steps a minute. That is a jog.`;
     case 'run': return `Big leg swings, hard landings and ${n} steps a minute. That is running.`;
-    case 'hike': return `Walking while climbing about ${Math.round(f.climb ?? 0)} metres a minute. That counts as a hike.`;
+    case 'hike': return f.climb ? `Walking while climbing about ${Math.round(f.climb)} metres a minute. That counts as a hike.` : 'Walking a hill. That counts as a hike.';
     case 'cycle': return n ? `Your leg is going round smoothly, ${n} turns a minute. Cycling.` : 'Rolling along. Still on the bike.';
     case 'vehicle': return 'Road shaking but your leg is not working. That looks like a vehicle, so it does not count.';
     case 'shake': return 'No leg moves like this, so it does not count.';

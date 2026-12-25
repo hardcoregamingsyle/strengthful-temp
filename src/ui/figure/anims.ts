@@ -5,7 +5,7 @@ export type Prop =
   | { k: 'wall'; x: number; side?: 1 | -1 }
   | { k: 'wallBack'; x0: number; x1: number; h: number }
   | { k: 'door'; x: number; h: number }
-  | { k: 'chair'; x: number; w: number; h: number; back?: 1 | -1 }
+  | { k: 'chair'; x: number; w: number; h: number; back?: 1 | -1; soft?: boolean }
   | { k: 'table'; x0: number; x1: number; h: number }
   | { k: 'bar'; y: number; x0: number; x1: number }
   | { k: 'rig'; x: number; to: number; y: number }
@@ -329,9 +329,22 @@ function build(): Record<AnimKey, Anim> {
     })(),
     shoulderTap: alt('side', tapBase, w(tapBase, { aL: tap }), w(tapBase, { aR: tap }), FEET, [], 3.6),
 
-    neckPress: rep('side', w(stand(), { hx: 0.02 }), w(stand(), { hx: 0.02 }), FEET, [], 3),
-    neckRecline: rep('side', w(stand(), { hx: 0.075, n: -8 }), w(stand(), { hx: -0.02, n: 2 }), FEET, [], 3),
-    neckLift: rep('side', w(stand(), { hx: 0.075, n: -8 }), w(stand(), { hx: -0.02, n: 2 }), FEET, [], 3),
+    // a palm on the forehead: the head stays exactly where it is while both push
+    neckPress: hold('side',
+      w(stand(), { aL: at(0.15, 1.655) }),
+      w(stand(), { aL: at(0.142, 1.657) }), FEET, [], 3),
+    // the head turns about the base of the neck: chin in first and kept in, then a few centimetres off the cushion
+    neckRecline: (() => {
+      const rest = sym(0, 0.11, 135, at(-0.06, 0.33), at(0.45, FLOOR_FOOT), { n: 0 });
+      const tuck = w(rest, { n: -9, hx: -0.028 }), up = w(rest, { n: -18, hx: -0.026 });
+      return { view: 'side', keys: [[0, rest], [0.14, rest], [0.24, tuck], [0.36, up], [0.82, up], [0.92, tuck]], plant: FEET, props: [{ k: 'chair', x: -0.66, w: 0.27, h: 0.43, soft: true }], dur: 8 } as Anim;
+    })(),
+    neckLift: (() => {
+      // upper arms on the floor, hands resting on the tummy
+      const rest = supine(fk(-9, 41), at(0.45, FLOOR_FOOT), { n: 0 });
+      const tuck = w(rest, { n: -9, hx: -0.028 }), up = w(rest, { n: -18, hx: -0.026 });
+      return { view: 'side', keys: [[0, rest], [0.12, rest], [0.24, tuck], [0.36, up], [0.76, up], [0.9, tuck]], plant: FEET, props: [], dur: 8 } as Anim;
+    })(),
     chinTuck: rep('side', w(stand(), { hx: 0.075, n: -8 }), w(stand(), { hx: -0.02, n: 2 }), FEET, [], 3),
     wallAngel: rep('front', angel(62, 82), angel(-25, 92), FEET, [{ k: 'wallBack', x0: -0.75, x1: 0.75, h: 2.05 }], 4),
     proneY: rep('side', prone(2, fk(0), 180), prone(17, fk(26), 188, { n: 6 }), [], [], 3),

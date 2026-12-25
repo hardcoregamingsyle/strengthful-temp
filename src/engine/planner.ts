@@ -7,13 +7,21 @@ import type {
 import { MUSCLE_LABEL } from '../ui/figure/muscles';
 import { abilityNow, baseOf, clamp, DAY, dayKey, fatigueNow, PATTERN_MUSCLES, readiness, weightedFatigue } from './ability';
 import { dayLoad, isHardSet, observe, predictMax, weeklySets } from './brain';
-import { finite, muscleScores } from './muscles';
+import { finite, muscleScores, neckMeasured, neckMemory } from './muscles';
+import { chinReps, neckChoices, neckDayOk, neckFirstWeek } from './neck';
 import { defaultFeatures } from './net';
+import { daysWith, POSTURE_PLAN } from './posture';
 import { isKeyPresence, isPresenceMuscle, priorities } from './priorities';
+import { isEasiest, jumps, LEG, loads, painDetail, permitted, SPOT_LABEL, touches, type PainDetail } from './spots';
 
 const CHANGE = 8;
 const SLOW_TIP = 'Lower for three seconds';
 const HOLD_TIP = 'Hold steady';
+const CARE_TIP = 'Slow and easy. Stop if it hurts';
+/** Caution is earned by what someone has shown, never assumed from who they are. */
+const NEW_UNTIL = 6; // camera-checked lessons
+const WEAK = 20; // movement ability under this
+const JUMP_LEGS = 22; // measured leg ability needed before any jumping
 export const stepSec = (s: SessionStep): number => {
   const e = EX[s.exerciseId];
   const per = s.tip === SLOW_TIP && e.mode === 'reps' ? Math.max(e.secPerRep, 4.5) : e.secPerRep;
@@ -21,21 +29,58 @@ export const stepSec = (s: SessionStep): number => {
 };
 export const planSeconds = (steps: SessionStep[]): number => Math.round(steps.reduce((a, s) => a + stepSec(s), 0));
 
-const careful = (p: Profile): boolean => !(p.age >= 16 && p.age <= 60);
 const neckWork = (e: Exercise): boolean => (e.muscles.neck ?? 0) >= 0.5;
-
-function allowed(e: Exercise, profile: Profile, req: PlanRequest): boolean {
-  return e.equipment.every((q) => req.equipment.includes(q))
-    && !(e.avoidIf ?? []).some((s) => profile.sore.includes(s))
-    // no jumping past 60, whatever the move is for
-    && !(e.noisy && (req.quiet || profile.age > 60));
-}
 
 interface Ctx {
   brain: BrainState; profile: Profile; req: PlanRequest; seed: number;
   daysSince: number; sessionsToday: number; setsToday: number;
   /** predictions already made for this plan */
   known: Map<string, number>;
+  pain: PainDetail;
+  /** few camera-checked lessons so far */
+  isNew: boolean;
+  jump: boolean;
+  /** neck steps open today */
+  neck: Set<string>;
+}
+
+const cameraLessons = (sessions: SessionLog[]): number => sessions.filter((s) => s.sets.some((x) => x.source === 'camera' && x.done > 0)).length;
+
+/** Jumping waits for legs that have been measured and are strong enough, and for nothing on a leg to hurt. */
+export function canJump(brain: BrainState, profile: Profile, now: number, pain: PainDetail = painDetail(profile, now)): boolean {
+  const legs = brain.ability.legs;
+  return !pain.noJump && !LEG.some((x) => pain.avoid.has(x) || pain.aching.has(x))
+    && finite(legs.sd) && legs.sd <= 12 && abilityNow(brain, 'legs', now) >= JUMP_LEGS;
+}
+
+function context(brain: BrainState, profile: Profile, sessions: SessionLog[], req: PlanRequest, at: Pick<Ctx, 'seed' | 'daysSince' | 'sessionsToday' | 'setsToday'>): Ctx {
+  const pain = painDetail(profile, req.now);
+  return {
+    brain, profile, req, ...at, known: new Map(), pain,
+    isNew: cameraLessons(sessions) < NEW_UNTIL,
+    jump: canJump(brain, profile, req.now, pain),
+    neck: new Set(neckChoices(brain, profile, req.now).map((e) => e.id)),
+  };
+}
+
+function allowed(e: Exercise, c: Ctx): boolean {
+  if (e.id === 'neck-test' || (e.role === 'neck' && !c.neck.has(e.id))) return false;
+  // neck questions not passed: the chin tuck stays out too
+  if (e.id === 'chin-tuck' && c.profile.neckClear === false) return false;
+  return e.equipment.every((q) => c.req.equipment.includes(q))
+    && permitted(e, c.pain, c.req.equipment)
+    && !(e.noisy && (c.req.quiet || !c.jump))
+    && !(c.pain.noJump && jumps(e));
+}
+
+/** May this person do this move today? For screens that offer a single move outside a lesson. */
+export function moveAllowed(brain: BrainState, profile: Profile, exerciseId: string, now: number): boolean {
+  const e = EX[exerciseId];
+  if (!e) return false;
+  const req: PlanRequest = { minutes: 15, now, energy: 3, equipment: profile.equipment, quiet: false, focus: null };
+  const c = context(brain, profile, [], req, { seed: 0, daysSince: 1, sessionsToday: 0, setsToday: 0 });
+  if (e.id === 'neck-test') return profile.neckClear !== false && !c.pain.avoid.has('neck') && !c.pain.recovering.has('neck');
+  return allowed(e, c);
 }
 
 function featuresFor(c: Ctx, e: Exercise, setIndex: number): number[] {
@@ -53,25 +98,43 @@ function maxFor(c: Ctx, e: Exercise, setIndex = 0): number {
   return v;
 }
 
-/** Under 16 and over 60: nothing more than 6 levels above ability, and room for 3 reps in reserve. */
+/** The camera saw rough form on this kind of movement lately. */
+const rough = (c: Ctx, p: Pattern): boolean => Object.keys(c.brain.form ?? {}).some((id) => EX[id]?.pattern === p && sloppy(c, id));
+
+/** Reason to hold harder moves back: new here, weak on it, shaky form lately, or a spot it uses aches. */
+const wary = (c: Ctx, e: Exercise): boolean =>
+  c.isNew || touches(e, c.pain.aching) || abilityNow(c.brain, e.pattern, c.req.now) < WEAK || rough(c, e.pattern);
+
+/** Room to spare on this move. A burning muscle gets that too, but loses no moves over it. */
+const careful = (c: Ctx, e: Exercise): boolean => wary(c, e) || touches(e, c.pain.eased);
+
+/** Careful moves are at most 6 levels above ability, with room for 3 reps in reserve. */
 function safe(c: Ctx, e: Exercise): boolean {
-  if (!careful(c.profile)) return true;
-  return e.level <= abilityNow(c.brain, e.pattern, c.req.now) + 6 && maxFor(c, e, 3) >= (e.mode === 'hold' ? 12 : 4);
+  if (e.role === 'neck') return true; // the neck score decides these, in neckChoices
+  const ability = abilityNow(c.brain, e.pattern, c.req.now);
+  // what aches is still trained, about where they are (one step easier if it keeps coming back)
+  if (e.role === 'ladder' && touches(e, c.pain.aching) && e.level > ability + (touches(e, c.pain.nagging) ? -3 : 2)
+    && !loads(e).every((x) => !c.pain.aching.has(x) || isEasiest(e, x, c.pain, c.req.equipment))) return false;
+  if (!wary(c, e)) return true;
+  return e.level <= ability + 6 && maxFor(c, e, 3) >= (e.mode === 'hold' ? 12 : 4);
 }
 
-/** Enough in the tank for a real set: the young and the old also need their reserve on top. */
-const doable = (c: Ctx, e: Exercise): boolean => maxFor(c, e) >= (careful(c.profile) ? (e.mode === 'hold' ? 12 : 5) : e.mode === 'hold' ? 8 : 3);
+/** Enough in the tank for a real set: careful work also needs its reserve on top. */
+const doable = (c: Ctx, e: Exercise): boolean => maxFor(c, e) >= (wary(c, e) ? (e.mode === 'hold' ? 12 : 5) : e.mode === 'hold' ? 8 : 3);
 
-/** The wanted reps or seconds, never more than is in the tank, and well short of it for the young and the old. */
+/** The wanted reps or seconds, never more than is in the tank, and well short of it when careful. */
 function within(c: Ctx, e: Exercise, max: number, want: number): number {
   const hold = e.mode === 'hold';
-  const t = Math.min(want, careful(c.profile) ? Math.floor(max - (hold ? 6 : 3)) : Math.max(1, Math.floor(max)));
+  const t = Math.min(want, careful(c, e) ? Math.floor(max - (hold ? 6 : 3)) : Math.max(1, Math.floor(max)));
   return Math.max(hold ? 5 : 1, t);
 }
 
+/** A smaller share of the tank for what aches or burns. */
+const share = (c: Ctx, e: Exercise): number => (touches(e, c.pain.eased) ? 0.75 : touches(e, c.pain.gentle) ? 0.85 : 1);
+
 function targetFor(c: Ctx, e: Exercise, max: number): number {
   const hold = e.mode === 'hold';
-  const ease = c.req.energy <= 2 ? 0.9 : 1;
+  const ease = (c.req.energy <= 2 ? 0.9 : 1) * share(c, e);
   // cardio moves are counted in big numbers, so their sets may be longer
   const cap = Math.max(hold ? 60 : 20, e.role === 'cardio' ? Math.round(baseOf(e) * 1.5) : 0);
   return within(c, e, max, Math.min(Math.round(max * (hold ? 0.7 : 0.75) * ease), cap));
@@ -80,18 +143,18 @@ function targetFor(c: Ctx, e: Exercise, max: number): number {
 function mkStep(c: Ctx, e: Exercise, block: Block, target: number, setIndex: number, restSec: number, reason: string): SessionStep {
   const f = featuresFor(c, e, setIndex);
   const pm = Math.round(maxFor(c, e, setIndex) * 10) / 10;
-  // neck work stays gentle for everyone, gentlest under 16
-  if (neckWork(e)) target = Math.min(target, c.profile.age >= 16 ? 10 : 5);
+  if (e.id === 'chin-tuck') target = Math.min(target, chinReps(c.brain, c.req.now));
   return {
     id: '', exerciseId: e.id, block, target, unit: e.mode === 'hold' ? 'sec' : 'reps',
     setIndex, setCount: 1, restSec, predictedMax: pm, features: f, reason,
+    ...(touches(e, c.pain.gentle) ? { tip: CARE_TIP } : {}),
   };
 }
 
 /** Easy moves used for warm-up and cool-down. */
 function easy(c: Ctx, ids: string[], n: number, offset: number): Exercise[] {
   // nothing they can barely do once belongs in a warm-up
-  const list = ids.map((i) => EX[i]).filter((e) => e && allowed(e, c.profile, c.req) && safe(c, e) && maxFor(c, e) >= (e.mode === 'hold' ? 8 : 4));
+  const list = ids.map((i) => EX[i]).filter((e) => e && allowed(e, c) && safe(c, e) && maxFor(c, e) >= (e.mode === 'hold' ? 8 : 4));
   return Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(c.seed + offset + i) % list.length]);
 }
 const WARM = ['march', 'arm-circles', 'cat-cow', 'inchworm'];
@@ -104,7 +167,7 @@ function easyStep(c: Ctx, e: Exercise, block: Block, sec: number, rest: number, 
   let t = Math.max(3, Math.round(sec / per));
   const max = maxFor(c, e);
   // warm-ups and cool-downs stay well inside what the person can do
-  t = Math.min(t, Math.max(1, Math.floor(careful(c.profile) ? Math.min(max * 0.6, max - 3) : max * 0.6)));
+  t = Math.min(t, Math.max(1, Math.floor((careful(c, e) ? Math.min(max * 0.6, max - 3) : max * 0.6) * share(c, e))));
   return mkStep(c, e, block, t, 0, rest, reason);
 }
 
@@ -134,11 +197,11 @@ const HELPERS: [RegExp, string[]][] = [
 ];
 
 /** Areas that like slow, controlled work, and the move for each. Never named on screen. */
-const SLOW_WORK: { sore: SoreSpot[]; ids: string[] }[] = [
-  { sore: ['ankle'], ids: ['calf-raise'] },
-  { sore: ['knee'], ids: ['wall-sit'] },
-  { sore: ['elbow', 'wrist', 'shoulder'], ids: ['hang'] },
-  { sore: [], ids: ['side-plank', 'bridge'] },
+const SLOW_WORK: { spots: SoreSpot[]; ids: string[] }[] = [
+  { spots: ['ankle'], ids: ['calf-raise'] },
+  { spots: ['knee'], ids: ['wall-sit'] },
+  { spots: ['elbow', 'wrist', 'shoulder'], ids: ['hang'] },
+  { spots: [], ids: ['side-plank', 'bridge'] },
 ];
 
 /** How far outside a comfortable set size this move sits for this person. */
@@ -149,14 +212,14 @@ function miss(c: Ctx, e: Exercise, lo: number, hi: number): number {
 
 /** A move they could not do even once is never planned, even when it is the only one their gear allows. */
 const pool = (c: Ctx, p: Pattern): Exercise[] =>
-  EXERCISES.filter((e) => e.pattern === p && e.role === (p === 'engine' ? 'cardio' : 'ladder') && allowed(e, c.profile, c.req) && safe(c, e)
+  EXERCISES.filter((e) => e.pattern === p && e.role === (p === 'engine' ? 'cardio' : 'ladder') && allowed(e, c) && safe(c, e)
     && maxFor(c, e) >= (e.mode === 'hold' ? 5 : 1.5));
 
 /** Pick the variation where about 75 percent of max is a useful set; keep a main lift for two weeks. */
 function variation(c: Ctx, p: Pattern, sessions: SessionLog[], skip: string[]): Exercise | null {
   let all = pool(c, p).filter((e) => !skip.includes(e.id));
   if (!all.length) return null;
-  if (careful(c.profile) && all.some((e) => doable(c, e))) all = all.filter((e) => doable(c, e));
+  if (all.some((e) => doable(c, e))) all = all.filter((e) => doable(c, e) || !wary(c, e));
   const elite = abilityNow(c.brain, p, c.req.now) >= 75;
   const want = priorities(c.profile).strength;
   const score = (e: Exercise): number => {
@@ -213,13 +276,13 @@ function lagging(c: Ctx, sessions: SessionLog[]): Record<Lag['kind'], Lag[]> {
   const limbs = MUSCLES.filter((m) => m !== 'heart' && m !== 'neck');
   const list = (kind: Lag['kind']): Lag[] => {
     const ref = limbs.reduce((a, m) => a + score[m][kind], 0) / limbs.length + 8;
-    return MUSCLES.filter((m) => kind === 'stamina' || m !== 'heart').map((m) => {
+    return MUSCLES.filter((m) => m !== 'neck' && (kind === 'stamina' || m !== 'heart')).map((m) => {
       // muscles with only easy moves cannot close their gap, so this is what makes them take turns
       const rest = Math.pow(1 - tired[m] / 100, 2) / (1 + (hits[m] ?? 0) / 8) * (lately.has(m) ? 0.4 : 1);
       const asked = c.req.focus && PATTERN_MUSCLES[c.req.focus][m] ? 1.5 : 1;
       let short = want[kind][m] * ref - score[m][kind];
       if (sessions.length >= 3 && !worked.has(m)) short = Math.max(0, short) + 30;
-      return { m, kind, gap: (m === 'neck' ? Math.min(18, short) : short) * rest * asked };
+      return { m, kind, gap: short * rest * asked };
     }).filter((x) => x.gap > 0).sort((a, b) => b.gap - a.gap);
   };
   return { strength: list('strength'), stamina: list('stamina') };
@@ -228,7 +291,9 @@ function lagging(c: Ctx, sessions: SessionLog[]): Record<Lag['kind'], Lag[]> {
 /** The best single move for one muscle: mostly that muscle, checkable, and the right size. */
 function targetedFor(c: Ctx, m: Muscle, light: boolean, fresh: Pattern[], skip: string[]): Exercise | null {
   const ok = EXERCISES.filter((e) => e.role === 'ladder' && fresh.includes(e.pattern) && !skip.includes(e.id)
-    && allowed(e, c.profile, c.req) && safe(c, e) && !(careful(c.profile) && e.noisy)
+    && allowed(e, c) && safe(c, e)
+    // a stiff spot is still trained, but gets no extra work from moves that warn about it
+    && !(e.avoidIf ?? []).some((x) => c.pain.gentle.has(x))
     && e.level <= abilityNow(c.brain, e.pattern, c.req.now) + 10 && doable(c, e));
   let list = ok.filter((e) => (e.muscles[m] ?? 0) >= 0.6);
   if (!list.length) list = ok.filter((e) => (e.muscles[m] ?? 0) >= 0.4);
@@ -239,6 +304,91 @@ function targetedFor(c: Ctx, m: Muscle, light: boolean, fresh: Pattern[], skip: 
   };
   return list.map((e) => ({ e, v: score(e) })).sort((a, b) => b.v - a.v)[0]?.e ?? null;
 }
+
+/** The last set of this move in a saved lesson. */
+function lastSet(sessions: SessionLog[], id: string): SetLog | null {
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    for (let k = sessions[i].sets.length - 1; k >= 0; k--) if (sessions[i].sets[k].exerciseId === id) return sessions[i].sets[k];
+  }
+  return null;
+}
+
+/** Longest clean hold the camera has seen on this move. */
+const bestHold = (sessions: SessionLog[], id: string): number => sessions.reduce((best, s) =>
+  s.sets.reduce((a, x) => (x.exerciseId === id && x.source === 'camera' && (x.form ?? 0) >= 70 ? Math.max(a, x.done) : a), best), 0);
+
+/** Neck work is sized from the neck check and clean sets, never from how much is left in the tank. */
+function neckTarget(c: Ctx, e: Exercise, sessions: SessionLog[]): number {
+  const tests = neckMemory(c.brain).tests, test = tests[tests.length - 1]?.sec ?? 10;
+  if (e.id === 'neck-recline') {
+    const best = bestHold(sessions, e.id);
+    return clamp(Math.round(best ? best / 2 : test), 5, 30);
+  }
+  if (e.id === 'neck-hold') return clamp(Math.round(Math.max(test, bestHold(sessions, e.id)) / 2), 5, 30);
+  if (e.id === 'neck-lift') {
+    const last = lastSet(sessions, e.id);
+    if (!last || last.done < last.target) return 5;
+    const clean = last.source === 'camera' && (last.form ?? 0) >= 85;
+    return clamp(last.target + (clean ? 1 : 0), 5, 8);
+  }
+  return 30; // the hand press: front, back and each side, about 7 seconds each
+}
+
+const NECK_PLAN: Record<string, { sets: number; rest: number; tip: string }> = {
+  'neck-press': { sets: 2, rest: 30, tip: 'Press lightly: front, back, each side' },
+  'neck-recline': { sets: 4, rest: 45, tip: 'Tuck your chin. Stop while it still feels steady' },
+  'neck-lift': { sets: 2, rest: 60, tip: 'Tuck, lift a little, lower slowly' },
+  'neck-hold': { sets: 3, rest: 60, tip: 'Stop as soon as the chin tuck slips' },
+};
+const NECK_NOTE = 'Gentle neck work, well short of your limit';
+
+function neckStep(c: Ctx, e: Exercise, sessions: SessionLog[], setIndex: number): SessionStep {
+  const plan = NECK_PLAN[e.id];
+  let target = neckTarget(c, e, sessions);
+  if (touches(e, c.pain.eased)) target = Math.max(e.mode === 'hold' ? 5 : 1, Math.round(target * share(c, e)));
+  const s = mkStep(c, e, 'main', target, setIndex, plan.rest, NECK_NOTE);
+  s.tip = e.id === 'neck-press' && neckMeasured(c.brain) && muscleScores(c.brain, c.req.now).neck.strength >= 20 ? 'Press about half as hard as you can: front, back, each side' : plan.tip;
+  return s;
+}
+
+/** The neck part of a lesson, or nothing. A chin tuck first, then the top open step, the hand press beside it. */
+function neckBlock(c: Ctx, sessions: SessionLog[]): SessionStep[] {
+  const open = EXERCISES.filter((e) => c.neck.has(e.id)).sort((a, b) => (a.minNeck ?? 0) - (b.minNeck ?? 0));
+  if (!open.length || c.req.minutes < 8) return [];
+  const loud = c.profile.goals.includes('presence') && isPresenceMuscle(c.profile, 'neck');
+  const stiff = (c.profile.pain ?? []).some((n) => n?.spot === 'neck' && (n.kind === 'stiff' || n.kind === 'nagging') && c.pain.gentle.has('neck'));
+  const forward = !!c.profile.posture?.includes('headForward');
+  if (!(loud || stiff || forward || c.profile.goals.includes('posture') || neckMeasured(c.brain))) return [];
+  if (!neckDayOk(c.brain, c.req.now, loud || stiff || forward ? 3 : 2)) return [];
+
+  // the press can be out on its own (a hurt wrist or shoulder), then only the head moves are left
+  const press = open.find((e) => e.id === 'neck-press'), top = open[open.length - 1];
+  const sets = (e: Exercise, n: number): number => {
+    if (c.req.minutes < 15) n = Math.min(n, 2);
+    return neckFirstWeek(c.brain, e.id, c.req.now) ? Math.max(1, Math.floor(n / 2)) : n;
+  };
+  const out: SessionStep[] = [];
+  const add = (e: Exercise, n: number): void => { for (let i = 0; i < n; i++) out.push(neckStep(c, e, sessions, i)); };
+  if (allowed(EX['chin-tuck'], c)) out.push(mkStep(c, EX['chin-tuck'], 'main', 5, 0, 15, 'Chin tuck first, it sets up what follows'));
+  if (top !== press) add(top, sets(top, NECK_PLAN[top.id].sets + (loud && top.id !== 'neck-lift' ? 1 : 0)));
+  if (press) add(press, sets(press, top === press ? NECK_PLAN[press.id].sets + (loud ? 1 : 0) : 1));
+  return out;
+}
+
+/** A posture strength move that suits them: near their level, the easiest if a doctor gave advice. */
+function postureMove(c: Ctx, ids: string[], fresh: Pattern[]): Exercise | null {
+  const ok = ids.map((i) => EX[i]).filter((e) => allowed(e, c) && safe(c, e) && doable(c, e) && fresh.includes(e.pattern))
+    .sort((a, b) => a.level - b.level);
+  if (!ok.length) return null;
+  const near = ok.filter((e) => e.level <= abilityNow(c.brain, e.pattern, c.req.now) + 4).reverse().slice(0, 2);
+  return c.profile.doctorSaid || !near.length ? ok[0] : near[c.seed % near.length];
+}
+
+const spotNames = (spots: Set<SoreSpot>): string => {
+  const names = [...spots].map((x) => SPOT_LABEL[x]);
+  if (names.length > 3) return 'sore spots';
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+};
 
 function goalWeight(goals: Profile['goals'], p: Pattern): number {
   let w = p === 'engine' ? 0.5 : p === 'posture' ? 0.6 : 1;
@@ -273,11 +423,10 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
   const todays = past.filter((s) => dayKey(s.startedAt) === today);
   const load = dayLoad(past, moves, req.now);
   const last = past.reduce((a, s) => Math.max(a, s.startedAt), profile.createdAt);
-  const c: Ctx = {
-    brain, profile, req,
+  const c = context(brain, profile, past, req, {
     seed: Math.floor((req.now - new Date(req.now).getTimezoneOffset() * 60000) / DAY) + past.length,
-    daysSince: past.length ? (req.now - last) / DAY : 3, sessionsToday: todays.length, setsToday: load.sets, known: new Map(),
-  };
+    daysSince: past.length ? (req.now - last) / DAY : 3, sessionsToday: todays.length, setsToday: load.sets,
+  });
   const minutes = req.minutes;
   const budget = minutes * 60;
   const ready = readiness(brain, req.now);
@@ -310,8 +459,18 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
   let extra: Muscle[] = [];
   const pct = (p: Pattern): string => `${PATTERN_LABEL[p]} is ${ready[p]} percent recovered`;
 
-  if (recovery) {
-    const list = easy(c, MOBILITY, MOBILITY.length, 0);
+  // what they say about how they stand, taking turns when there is a lot of it
+  const said = [...new Set(profile.posture ?? [])].filter((x) => Object.hasOwn(POSTURE_PLAN, x));
+  const issues = said.map((_, i) => said[(i + c.seed) % said.length]);
+  // an aching neck gets its chin tucks most days, however short the lesson
+  const tuck = c.pain.aching.has('neck') ? ['chin-tuck'] : [];
+  const gentleIds = [...new Set([...tuck, ...issues.flatMap((x) => POSTURE_PLAN[x].daily), ...issues.flatMap((x) => POSTURE_PLAN[x].stretch)])];
+  const gentleMoves = gentleIds.map((i) => EX[i]).filter((e) => allowed(e, c) && safe(c, e) && maxFor(c, e) >= (e.mode === 'hold' ? 8 : 4));
+
+  /** Easy movement only: the recovery lesson, and the fallback when nothing else is safe. */
+  const mobility = (): void => {
+    let list = [...gentleMoves, ...easy(c, MOBILITY.filter((i) => !gentleIds.includes(i)), MOBILITY.length, 0)];
+    if (!list.length) list = easy(c, ['march'], 1, 0);
     const rest = minutes <= 4 ? 5 : 12;
     let t = 0;
     for (let i = 0; list.length && i < 200; i++) {
@@ -321,15 +480,22 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
       t += stepSec(s);
       if (minutes <= 4 && main.length === 3) break;
     }
+  };
+
+  if (recovery) {
+    mobility();
   } else {
     if (minutes >= 6) for (const e of easy(c, WARM, minutes >= 12 ? 2 : 1, 0)) warm.push(easyStep(c, e, 'warmup', minutes >= 20 ? 45 : 30, 5, 'Warms you up for the work ahead'));
     const wantPosture = profile.goals.includes('posture') || minutes >= 12;
+    const finish = COOL.filter((i) => !gentleIds.includes(i));
     if (minutes >= 8) {
-      if (wantPosture) for (const e of easy(c, POSTURE_MOVES, 1, 1)) cool.push(easyStep(c, e, 'cooldown', 30, 5, 'A little posture work to stand tall'));
-      for (const e of easy(c, COOL, 1, 2)) cool.push(easyStep(c, e, 'cooldown', 35, 0, 'An easy finish to feel good'));
-    } else if (minutes >= 3) for (const e of easy(c, COOL, 1, 2)) cool.push(easyStep(c, e, 'cooldown', 20, 0, 'An easy finish to feel good'));
+      if (gentleMoves.length) for (const e of gentleMoves.slice(0, 2)) cool.push(easyStep(c, e, 'cooldown', 30, 5, 'A little easy work before you finish'));
+      else if (wantPosture) for (const e of easy(c, POSTURE_MOVES, 1, 1)) cool.push(easyStep(c, e, 'cooldown', 30, 5, 'A little easy work before you finish'));
+      for (const e of easy(c, finish, 1, 2)) cool.push(easyStep(c, e, 'cooldown', 35, 0, 'An easy finish to feel good'));
+    } else if (minutes >= 3) for (const e of gentleMoves.length ? gentleMoves.slice(0, 1) : easy(c, COOL, 1, 2)) cool.push(easyStep(c, e, 'cooldown', 20, 0, 'An easy finish to feel good'));
+    const neck = neckBlock(c, past);
 
-    const room = budget - planSeconds([...warm, ...cool]);
+    const room = budget - planSeconds([...warm, ...neck, ...cool]);
     const PAIR: Record<Pattern, Pattern> = { push: 'pull', pull: 'push', legs: 'core', core: 'legs', posture: 'legs', engine: 'core' };
     const order: Pattern[] = [];
     const freshSet = fresh.map((x) => x.p);
@@ -344,7 +510,12 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
     const push = (e: Exercise, o: Partial<Slot>): void => {
       used.push(e.id);
       const sets = (minutes <= 30 ? 4 : 6) + (loud ? (key(e) ? 2 : -1) : 0);
-      slots.push({ e, rank: 0, sets, done: 0, style: 'work', ease: 1, ...o });
+      const slot: Slot = { e, rank: 0, sets, done: 0, style: 'work', ease: 1, ...o };
+      // a set fewer for what aches or burns
+      if (touches(e, c.pain.gentle)) slot.sets = Math.max(1, slot.sets - 1);
+      // two sets of chin tucks are plenty, however little else there is to do
+      if (e.id === 'chin-tuck') slot.sets = Math.min(slot.sets, 2);
+      slots.push(slot);
     };
     const addSlot = (p: Pattern): boolean => {
       let e = variation(c, p, past, used);
@@ -360,7 +531,7 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
         push(easier ?? e, { ease: easier ? 1 : 0.75, tip: tipFor(saw.fix) });
         return true;
       }
-      if ((cleanTarget(c, cur, past) ?? 0) >= (cur.mode === 'hold' ? 60 : 20)) {
+      if ((cleanTarget(c, cur, past) ?? 0) >= (cur.mode === 'hold' ? 60 : 20) && !touches(cur, c.pain.gentle)) {
         const harder = kin(1);
         if (harder && harder.level <= abilityNow(brain, p, req.now) + 10 && maxFor(c, harder) >= (harder.mode === 'hold' ? 12 : 5)) e = harder;
       }
@@ -385,8 +556,6 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
     for (const { m, kind } of queue) {
       if (chosen.length >= count) break;
       if (chosen.includes(m)) continue;
-      // a sore neck gets no extra neck work, whatever the weighting says
-      if (m === 'neck' && profile.sore.includes('neck')) continue;
       if (m === 'heart') {
         // the heart gets a cardio finisher
         if (freshSet.includes('engine') && (slots.some((x) => x.e.pattern === 'engine') || addSlot('engine'))) chosen.push(m);
@@ -400,9 +569,23 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
       push(e, {
         rank: 1, muscle: m, sets: (light || minutes <= 12 ? 1 : 2) + (loud && isKeyPresence(profile, m) ? 1 : 0), style: light ? 'light' : 'work',
         ease: sloppy(c, e.id) ? 0.75 : 1,
-        tip: sloppy(c, e.id) ? tipFor(memory(c, e.id)!.fix) : m === 'neck' ? 'Gentle and slow, no pushing' : light ? 'Keep a steady pace' : undefined,
-        note: m === 'neck' ? 'A gentle neck move to help you stand tall' : light ? `More reps, lighter, so your ${name} can last longer` : `A bit of extra work for your ${name}`,
+        tip: sloppy(c, e.id) ? tipFor(memory(c, e.id)!.fix) : light ? 'Keep a steady pace' : undefined,
+        note: light ? `More reps, lighter, so your ${name} can last longer` : `A bit of extra work for your ${name}`,
       });
+    }
+
+    // Posture work, two or three days a week, without making a show of it.
+    if (minutes >= 8) {
+      let spare = minutes >= 15 ? 2 : 1;
+      for (const issue of issues) {
+        const ids = POSTURE_PLAN[issue].strength;
+        if (!spare || used.some((i) => ids.includes(i)) || daysWith(past, ids, req.now) >= 3) continue;
+        const e = postureMove(c, ids.filter((i) => !used.includes(i)), freshSet);
+        if (!e) continue;
+        const top = (Object.entries(e.muscles) as [Muscle, number][]).sort((a, b) => b[1] - a[1])[0][0];
+        push(e, { rank: 2, sets: profile.doctorSaid ? 1 : 2, tip: profile.doctorSaid ? CARE_TIP : undefined, note: `A bit of work for your ${MUSCLE_LABEL[top].toLowerCase()}` });
+        spare--;
+      }
     }
 
     // Now and then, one slow and careful set.
@@ -412,8 +595,8 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
     if (minutes >= 6 && !todays.length && days % every === 0) {
       for (let k = 0; k < SLOW_WORK.length && !slow; k++) {
         const area = SLOW_WORK[(days / every + k) % SLOW_WORK.length];
-        if (area.sore.some((x) => profile.sore.includes(x))) continue;
-        const e = area.ids.map((i) => EX[i]).find((x) => allowed(x, profile, req) && safe(c, x) && freshSet.includes(x.pattern) && maxFor(c, x) >= (x.mode === 'hold' ? 10 : 5));
+        if (area.spots.some((x) => c.pain.avoid.has(x) || c.pain.gentle.has(x))) continue;
+        const e = area.ids.map((i) => EX[i]).find((x) => allowed(x, c) && !touches(x, c.pain.gentle) && safe(c, x) && freshSet.includes(x.pattern) && maxFor(c, x) >= (x.mode === 'hold' ? 10 : 5));
         if (!e) continue;
         const have = slots.find((x) => x.e.id === e.id);
         if (!have) push(e, { rank: 2, sets: 1, style: 'slow', tip: e.mode === 'hold' ? HOLD_TIP : SLOW_TIP, note: 'Slow and steady builds control' });
@@ -424,7 +607,7 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
     // A fault the camera saw twice running gets a move that helps it.
     const fault = Object.keys(brain.form ?? {}).map((id) => memory(c, id)).filter((f) => f && typeof f.fix === 'string' && f.sets >= 2).sort((a, b) => b!.t - a!.t)[0];
     const helper = fault && HELPERS.find(([re]) => re.test(fault.fix!))?.[1].map((i) => EX[i])
-      .find((e) => allowed(e, profile, req) && safe(c, e) && doable(c, e) && freshSet.includes(e.pattern));
+      .find((e) => allowed(e, c) && safe(c, e) && doable(c, e) && freshSet.includes(e.pattern));
     if (helper && minutes >= 6 && !used.includes(helper.id)) push(helper, { rank: 2, sets: 1, tip: 'Move slowly and hold your shape', note: 'This helps your form on other moves' });
 
     const baseRest = minutes <= 5 ? 15 : minutes <= 22 ? 35 : 60;
@@ -438,10 +621,10 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
       const block: Block = e.pattern === 'engine' ? 'finisher' : 'main';
       const max = maxFor(c, e, slot.done);
       let target = slot.style === 'slow' ? slowTarget(e, max)
-        : slot.style === 'light' ? within(c, e, max, Math.min(e.mode === 'hold' ? 60 : 30, Math.round(max * 0.65)))
+        : slot.style === 'light' ? within(c, e, max, Math.min(e.mode === 'hold' ? 60 : 30, Math.round(max * 0.65 * share(c, e))))
           : targetFor(c, e, max);
       const hold = e.mode === 'hold';
-      const clean = slot.style === 'work' && slot.ease === 1 ? cleanTarget(c, e, past) : null;
+      const clean = slot.style === 'work' && slot.ease === 1 && !touches(e, c.pain.gentle) ? cleanTarget(c, e, past) : null;
       // clean and complete last time: one step further, still keeping one in the tank
       if (clean !== null) target = Math.max(target, within(c, e, max - 1, Math.min(hold ? 60 : 20, clean + (hold ? 5 : 1))));
       if (slot.ease < 1) target = Math.max(hold ? 5 : 1, Math.round(target * slot.ease));
@@ -483,11 +666,19 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
       }
     }
     extra = slots.filter((x) => x.rank === 1 && x.done && x.muscle).map((x) => x.muscle!);
+    // the neck goes after the lifting and before the puffing
+    const at2 = main.findIndex((s) => s.block === 'finisher');
+    main.splice(at2 < 0 ? main.length : at2, 0, ...neck);
+    if (neck.length && profile.goals.includes('presence') && isPresenceMuscle(profile, 'neck')) extra = ['neck', ...extra];
+    // everything that could be worked today hurts: move gently instead
+    if (!main.length) mobility();
   }
 
   // no need to repeat in the cool-down what the session already did
   const steps = [...warm, ...main, ...cool.filter((x) => recovery || !main.some((y) => y.exerciseId === x.exerciseId))];
-  fit(steps, budget);
+  // when pain leaves too little to fill the time, a shorter lesson beats very long rests
+  const thin = (c.pain.avoid.size > 0 || c.pain.gentle.size > 0) && planSeconds(steps) < budget * 0.6;
+  fit(steps, budget, thin ? 60 : 150);
   if (!recovery) for (const s of main) {
     const same = main.filter((x) => x.exerciseId === s.exerciseId && steps.includes(x));
     s.setIndex = Math.max(0, same.indexOf(s));
@@ -495,7 +686,7 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
   }
 
   steps.forEach((s, i) => { s.id = `${req.now}-${i}`; });
-  const focus = [...new Set(main.filter((s) => EX[s.exerciseId].role !== 'mobility').map((s) => EX[s.exerciseId].pattern))];
+  const focus = [...new Set(main.filter((s) => EX[s.exerciseId].role === 'ladder' || EX[s.exerciseId].role === 'cardio').map((s) => EX[s.exerciseId].pattern))];
   const why: string[] = [];
   if (recovery) {
     why.push(load.capReached
@@ -517,6 +708,11 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
     if (tired && !focus.includes(tired)) why.push(`${PATTERN_LABEL[tired]} is still at ${ready[tired]} percent, so it rests.`);
     why.push(`Sized to fit your ${Math.round(minutes)} minutes, with a few reps left in the tank.`);
   }
+  if (thin) why.splice(1, 0, 'Few moves are safe for you today, so this is shorter.');
+  if (c.pain.avoid.size) why.splice(1, 0, `Leaving out moves that load your ${spotNames(c.pain.avoid)}.`);
+  else if (c.pain.gentle.size) why.splice(1, 0, `Going gently on your ${spotNames(c.pain.gentle)}.`);
+  if (!steps.length) why.splice(0, why.length, 'Nothing here is safe to load today.', 'Rest, and talk to a doctor or someone you trust.');
+  why.splice(4);
   const titles = TITLES[kind];
   return {
     id: `plan-${req.now}-${past.length}`, createdAt: req.now, title: titles[c.seed % titles.length], kind,
@@ -525,20 +721,22 @@ export function planSession(brain: BrainState, profile: Profile, sessions: Sessi
 }
 
 /** Nudge rests, then drop or shorten work, so the estimate lands on the requested time. */
-function fit(steps: SessionStep[], budget: number): void {
+function fit(steps: SessionStep[], budget: number, longest: number): void {
   if (!steps.length) return;
   for (let guard = 0; guard < 2000; guard++) {
     const t = planSeconds(steps);
     if (t > budget * 1.06) {
-      const r = steps.filter((s) => s.restSec > 8);
-      if (r.length) { for (const s of r) s.restSec = Math.max(8, s.restSec - 3); continue; }
+      // neck holds keep a real breather
+      const floor = (s: SessionStep): number => (EX[s.exerciseId].role === 'neck' ? 20 : 8);
+      const r = steps.filter((s) => s.restSec > floor(s));
+      if (r.length) { for (const s of r) s.restSec = Math.max(floor(s), s.restSec - 3); continue; }
       const long = steps.reduce((a, s) => (stepSec(s) > stepSec(a) ? s : a));
       if (long.target > 1) { long.target--; continue; }
       if (steps.length > 1) { steps.splice(steps.length - 2, 1); continue; }
       return;
     }
     if (t < budget * 0.95) {
-      const r = steps.slice(0, -1).filter((s) => s.restSec < 150);
+      const r = steps.slice(0, -1).filter((s) => s.restSec < longest);
       if (r.length) { for (const s of r) s.restSec += 2; continue; }
       return;
     }
@@ -561,7 +759,7 @@ export function adaptMidSession(brain: BrainState, plan: SessionPlan, doneIndex:
   const steps = plan.steps.flatMap((s, i): SessionStep[] => {
     if (i <= doneIndex || s.exerciseId !== log.exerciseId) return [s];
     const hold = s.unit === 'sec';
-    // the age is not known here, so everyone keeps the reserve the young and the old need
+    // who is careful is not known here, so everyone keeps the reserve
     const spare = hold ? 6 : 3;
     if (hard) {
       const max = Math.min(s.predictedMax, obs.reps);
@@ -575,8 +773,8 @@ export function adaptMidSession(brain: BrainState, plan: SessionPlan, doneIndex:
       const target = Math.max(hold ? Math.min(5, s.target) : 1, Math.min(s.target, Math.round(s.target * 0.75)));
       return [{ ...s, target, reason: 'Fewer this time, so each one is clean', tip }];
     }
-    // warm-ups, cool-downs, slow sets and neck work never grow mid-session
-    if (neck || s.block === 'warmup' || s.block === 'cooldown' || s.tip === SLOW_TIP || s.tip === HOLD_TIP) return [s];
+    // warm-ups, cool-downs, slow sets, sore spots and neck work never grow mid-session
+    if (neck || s.block === 'warmup' || s.block === 'cooldown' || s.tip === SLOW_TIP || s.tip === HOLD_TIP || s.tip === CARE_TIP) return [s];
     const max = Math.max(s.predictedMax, obs.reps);
     const bump = easySet ? (hold ? 5 : 2) : hold ? 5 : 1;
     const target = Math.max(s.target, Math.min(s.target + bump, Math.floor(max - spare)));
@@ -587,23 +785,25 @@ export function adaptMidSession(brain: BrainState, plan: SessionPlan, doneIndex:
 
 export function swapStep(
   brain: BrainState, profile: Profile, plan: SessionPlan, stepIndex: number, reason: 'hard' | 'easy' | 'hurts' | 'gear', req: PlanRequest,
+  sessions: SessionLog[] = [],
 ): SessionPlan {
   const step = plan.steps[stepIndex];
   const cur = step && EX[step.exerciseId];
   if (!cur) return plan;
-  const c: Ctx = { brain, profile, req, seed: stepIndex, daysSince: 1, sessionsToday: 0, setsToday: stepIndex, known: new Map() };
+  const c = context(brain, profile, sessions, req, { seed: stepIndex, daysSince: 1, sessionsToday: 0, setsToday: stepIndex });
   const inPlan = plan.steps.map((s) => s.exerciseId);
   // a warm-up or cool-down stays an easy move, whatever the reason
   const gentle = step.block === 'warmup' || step.block === 'cooldown';
   const ids = step.block === 'warmup' ? WARM : [...COOL, ...POSTURE_MOVES];
   let list = EXERCISES.filter((e) => e.id !== cur.id && (gentle ? ids.includes(e.id) && maxFor(c, e) >= (e.mode === 'hold' ? 8 : 4) : e.pattern === cur.pattern && e.role === cur.role)
-    && allowed(e, profile, req) && safe(c, e));
+    && allowed(e, c) && safe(c, e));
   if (gentle && reason !== 'easy') list.sort((a, b) => a.level - b.level);
-  const bad = reason === 'hurts' ? cur.avoidIf ?? [] : [];
+  // we do not know which spot it was, so nothing that uses any of the same ones
+  const bad = new Set(reason === 'hurts' ? loads(cur) : []);
+  const simple = gentle || cur.role === 'neck';
   if (reason === 'hurts') {
-    // Pain: avoid anything that loads the same listed joints, fall back to gentle mobility.
-    list = list.filter((e) => !(e.avoidIf ?? []).some((s) => bad.includes(s)) && (gentle || doable(c, e))).sort((a, b) => a.level - b.level);
-    if (!list.length) list = easy(c, MOBILITY.filter((i) => i !== cur.id && !(EX[i].avoidIf ?? []).some((s) => bad.includes(s))), 3, 0);
+    list = list.filter((e) => !touches(e, bad) && (simple || doable(c, e))).sort((a, b) => a.level - b.level);
+    if (!list.length) list = easy(c, MOBILITY.filter((i) => i !== cur.id && !touches(EX[i], bad)), 3, 0);
   } else if (reason === 'gear') {
     list = list.filter((e) => !e.equipment.some((q: Equipment) => cur.equipment.includes(q)) && (gentle || doable(c, e))).sort((a, b) => Math.abs(a.level - cur.level) - Math.abs(b.level - cur.level));
   } else if (!gentle) {
@@ -617,9 +817,11 @@ export function swapStep(
     const soft = s.block === 'warmup' || s.block === 'cooldown';
     // pain swaps the move everywhere; other swaps leave its warm-up and working sets to themselves
     if (i < stepIndex || s.exerciseId !== cur.id || (reason !== 'hurts' && soft !== gentle)) return s;
-    const made = soft || next.role === 'mobility'
-      ? easyStep(c, next, s.block, 30, s.restSec, note)
-      : mkStep(c, next, s.block, targetFor(c, next, maxFor(c, next, s.setIndex)), s.setIndex, s.restSec, note);
+    const made = next.role === 'neck'
+      ? { ...neckStep(c, next, sessions, s.setIndex), reason: note }
+      : soft || next.role === 'mobility'
+        ? easyStep(c, next, s.block, 30, s.restSec, note)
+        : mkStep(c, next, s.block, targetFor(c, next, maxFor(c, next, s.setIndex)), s.setIndex, s.restSec, note);
     return { ...made, id: s.id, setCount: s.setCount };
   });
   return { ...plan, steps, estSeconds: planSeconds(steps) };

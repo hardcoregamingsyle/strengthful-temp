@@ -15,8 +15,7 @@ export const WEIGHT = { kg: [20, 200], lb: [44, 441] } as const;
 export const feet = (cm: number) => { const i = toInches(cm); return [Math.floor(i / 12), i % 12] as const; };
 
 /** Where the ruler starts before anyone touches it. Nothing is saved until they confirm it. */
-export const startHeight = (age: number) => (age <= 9 ? 135 : age <= 11 ? 145 : age <= 13 ? 157 : 170);
-export const startWeight = (age: number) => (age <= 9 ? 30 : age <= 11 ? 38 : age <= 13 ? 48 : 60);
+export const START = { cm: 170, kg: 60 } as const;
 
 export function localUnits(locale: string): { heightUnit: LengthUnit; weightUnit: MassUnit } {
   const region = locale.split('-').at(-1)!.toUpperCase();

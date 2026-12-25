@@ -31,7 +31,13 @@ function getCloud(): Promise<Cloud> {
   })());
 }
 
-const size = (json: string) => { try { const d = JSON.parse(json); return (d.sessions?.length ?? 0) + (d.moves?.length ?? 0) + (d.profile ? 0.5 : 0); } catch { return -1; } };
+/** How much training a saved copy holds. Old outings that were joined together still count one each (`n`). */
+export const size = (json: string) => {
+  try {
+    const d = JSON.parse(json);
+    return (d.sessions?.length ?? 0) + (d.moves ?? []).reduce((a: number, m: { n?: number }) => a + (m.n ?? 1), 0) + (d.profile ? 0.5 : 0);
+  } catch { return -1; }
+};
 
 let timer = 0;
 let live = false;
@@ -52,7 +58,8 @@ export async function startSync(uid: string) {
 }
 
 useApp.subscribe((s, p) => {
-  if (!live || (s.sessions === p.sessions && s.moves === p.moves && s.profile === p.profile && s.settings === p.settings && s.game === p.game)) return;
+  if (!live || (s.sessions === p.sessions && s.moves === p.moves && s.profile === p.profile && s.settings === p.settings && s.game === p.game
+    && s.brain === p.brain && s.assessed === p.assessed && s.scans === p.scans && s.prefs === p.prefs)) return;
   clearTimeout(timer);
   timer = window.setTimeout(() => {
     const uid = useAuth.getState().user?.uid;

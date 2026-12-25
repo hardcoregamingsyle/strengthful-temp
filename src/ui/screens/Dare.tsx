@@ -57,8 +57,8 @@ function Incoming({ dare }: { dare: DareT }) {
 
   const target = dare.score + 1;
   const max = brain ? engine.predictMax(brain, e.id, Date.now()) : 0;
-  const sore = profile ? (e.avoidIf ?? []).filter((x) => profile.sore.includes(x)) : [];
   const missing = profile ? e.equipment.filter((q) => !profile.equipment.includes(q)) : [];
+  const blocked = !!brain && !!profile && !missing.length && !engine.moveAllowed(brain, profile, e.id, Date.now());
   const stretch = !!brain && target > max * 1.3;
 
   const accept = () => {
@@ -82,15 +82,15 @@ function Incoming({ dare }: { dare: DareT }) {
     <div className="fit dr-fit">
       <Poster title="You got dared" e={e} score={dare.score} form={dare.form} line={`${dare.from} did ${dare.score} ${unitWords(e, dare.score)}. Your turn.`}>
         {!profile && <p>Set yourself up first. The dare will wait for you.</p>}
-        {sore.length > 0 && <p>This move loads a spot you marked as sore, so sit this one out. That is the strong choice.</p>}
+        {blocked && <p>Sit this one out today. It loads something that is not ready. That is the strong choice.</p>}
         {missing.length > 0 && <p>This one needs {missing.map((q) => GEAR[q]).join(' and ')}. Add it in your settings if you have it.</p>}
-        {stretch && sore.length === 0 && <p>That is past your level today. Do what you can with good form. It all counts.</p>}
+        {stretch && !blocked && <p>That is past your level today. Do what you can with good form. It all counts.</p>}
         {busy && <p>You have a workout open. Finish it, then take the dare.</p>}
         {!profile
           ? <Btn size="lg" block onClick={() => go({ name: 'home' })}>Set up</Btn>
           : busy
             ? <Btn size="lg" block onClick={() => go({ name: 'workout' })}>Back to my workout</Btn>
-            : sore.length === 0 && missing.length === 0 && <Btn size="lg" block silent onClick={accept}>Go for {target}</Btn>}
+            : !blocked && missing.length === 0 && <Btn size="lg" block silent onClick={accept}>Go for {target}</Btn>}
         <Btn kind="bare" block onClick={() => { receiveDare(null); go({ name: 'home' }); }}>No thanks</Btn>
       </Poster>
     </div>
@@ -106,7 +106,7 @@ function Create() {
     for (const s of sessions) for (const x of s.sets) {
       const e = EX[x.exerciseId];
       // a score to beat has to be one the camera saw, when the move has a camera
-      if (!e || e.role === 'mobility' || x.block === 'warmup' || x.done <= 0 || (e.camera && x.source !== 'camera')) continue;
+      if (!e || e.role === 'mobility' || x.block === 'warmup' || x.done <= 0 || (e.camera && (x.source !== 'camera' || x.form === null))) continue;
       const old = m.get(x.exerciseId);
       if (!old || x.done > old.done) m.set(x.exerciseId, x);
     }

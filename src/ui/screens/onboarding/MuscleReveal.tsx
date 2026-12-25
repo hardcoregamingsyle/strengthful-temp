@@ -51,6 +51,9 @@ export function MuscleReveal({ measured, onDone }: { measured: number; onDone: (
     sfx('level'); buzz('success'); window.scrollTo(0, 0);
     if (!calm) burst('chalk', innerWidth / 2, innerHeight * 0.34, 2);
   }, []);
+  // this button sits outside the Frame, so it needs its own guard against the second half of a double tap
+  const [deaf, setDeaf] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setDeaf(false), 350); return () => clearTimeout(t); }, []);
 
   return (
     <div className="mr">
@@ -91,7 +94,7 @@ export function MuscleReveal({ measured, onDone }: { measured: number; onDone: (
         <p className="small dim">{allGuess ? 'These are all first guesses. ' : mixed ? 'Faded rows are still a guess. ' : ''}{measured ? 'Every number gets sharper as you train.' : 'You skipped the moves. Do them any time from the You screen.'}</p>
       </section>
 
-      <footer className="mr-go"><Btn size="lg" block silent onClick={() => { sfx('go'); buzz('heavy'); if (!calm) burst('spark', innerWidth / 2, innerHeight - 60, 2); onDone(); }}>Start training</Btn></footer>
+      <footer className="mr-go" style={deaf ? { pointerEvents: 'none' } : undefined}><Btn size="lg" block silent onClick={() => { sfx('go'); buzz('heavy'); if (!calm) burst('spark', innerWidth / 2, innerHeight - 60, 2); onDone(); }}>Start training</Btn></footer>
     </div>
   );
 }

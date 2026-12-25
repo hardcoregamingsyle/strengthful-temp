@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/auth/config';
 import { authMessage } from '../src/auth/auth';
 import { decodeGeo, decodeMotion } from '../src/motion/native';
+import { size } from '../src/auth/sync';
 
 describe('sign-in config', () => {
   it('reads the block copied from the Firebase console', () => {
@@ -36,5 +37,14 @@ describe('Android background recorder format', () => {
     const g = Buffer.alloc(48); [5, 28.6, 77.2, NaN, 210, 6].forEach((v, i) => g.writeDoubleLE(v, i * 8));
     expect(decodeGeo(g.toString('base64'))).toEqual([{ t: 5, lat: 28.6, lon: 77.2, speed: null, alt: 210, acc: 6 }]);
     expect(decodeMotion('')).toEqual([]);
+  });
+});
+
+describe('cloud copy size', () => {
+  it('counts joined outings one each, so a compacted save never looks smaller', () => {
+    const save = (moves: object[]) => JSON.stringify({ profile: {}, sessions: [{}, {}], moves });
+    expect(size(save([{}, {}, {}]))).toBe(5.5);
+    expect(size(save([{ n: 3 }]))).toBe(5.5);
+    expect(size('not json')).toBe(-1);
   });
 });

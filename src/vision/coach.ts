@@ -1,6 +1,7 @@
 import type { CoachPhase, CoachState, Exercise, FormCoach, PoseFrame, RepEvent, SetSummary } from '../types';
 import { specFor, type Body, type Fault, type Measure } from './detectors';
 import { PoseFilter } from './filters';
+import { createNeckCoach } from './neck';
 import { clamp, dist, mid, SIDE_IDX, toPoints, type P, type Side } from './geometry';
 
 const PRAISE = ['Nice one', 'Good shape', 'Clean reps', 'That was solid'];
@@ -41,6 +42,8 @@ interface Rep {
 
 /** Once `target` is reached, stopping is finishing: a broken hold is not a fault and nobody is told to keep going. */
 export function createCoach(ex: Exercise, target?: number | null): FormCoach {
+  // a head lift is a few centimetres: it has its own way of measuring
+  if (ex.camera?.detector === 'necklift') return createNeckCoach(ex, target);
   const spec = specFor(ex);
   const front = ex.camera?.view === 'front';
   const hold = ex.mode === 'hold';
@@ -366,6 +369,11 @@ export function createCoach(ex: Exercise, target?: number | null): FormCoach {
 export function setupHint(ex: Exercise): string {
   if (!ex.camera) return 'No camera needed for this one.';
   const d = ex.camera.detector;
+  if (d === 'necklift') {
+    return ex.id === 'neck-recline'
+      ? 'Lean back on a cushion, hands on your tummy. Put the phone on a chair to your side, at head height.'
+      : 'Lie on your back, no pillow, knees bent, hands on your tummy. Put the phone on the floor to your side, about 1 step away.';
+  }
   if (ex.camera.view === 'front') {
     return d === 'pullup' || d === 'hang'
       ? 'Stand the phone facing the bar, far enough back to see your hands and hips.'

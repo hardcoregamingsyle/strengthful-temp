@@ -13,8 +13,10 @@ import { WK_CSS } from './style';
 import { Flood, useRoom } from './room';
 
 /** The person's own count, for when the camera cannot check it. No clock starts until they press Start. */
-export default function TapCounter({ exercise, target, onDone, onCancel, headline, ghost, timed, tip }: {
+export default function TapCounter({ exercise, target, onDone, onCancel, onHurt, headline, ghost, timed, tip }: {
   exercise: Exercise; target: number; onDone: (r: SetResult) => void; onCancel: () => void; headline?: string;
+  /** "It hurts": gets what was done so far */
+  onHurt: (r: SetResult) => void;
   ghost?: { name: string; score: number };
   /** warm-up and cool-down: the clock of a hold stops at the target */
   timed?: boolean;
@@ -36,16 +38,19 @@ export default function TapCounter({ exercise, target, onDone, onCancel, headlin
   const sec = timed ? Math.min(target, ran) : ran;
   const value = hold ? sec : n;
   const hit = value >= target;
+  /* neck work stops with strength to spare */
+  const soft = exercise.role === 'neck';
 
   const left = target - value, near = value > 0 && left > 0 && left < 4;
   /* the number owns the top half so it can be read from across the room, the statue works below it */
-  const top = 0.115, room = y - top, tall = room * (hit ? 0.66 : near ? 0.62 - left * 0.012 : 0.57);
+  /* on a short phone the number starts lower, or it sits on the words at the top */
+  const top = Math.max(0.115, 100 / innerHeight), room = y - top, tall = room * (hit ? 0.66 : near ? 0.62 - left * 0.012 : 0.57);
   useShot({ pose: exercise.anim, muscles: exercise.muscles, rect: [0.05, top + room * 0.52, 0.95, y - 0.008], beat: hold || timed ? undefined : n });
 
-  const finish = (v = value) => {
+  const finish = (to = onDone) => {
     if (done.current) return;
     done.current = true;
-    onDone({ done: v, form: null, cleanReps: null, source: hold ? 'timer' : 'tap' });
+    to({ done: value, form: null, cleanReps: null, source: hold ? 'timer' : 'tap' });
   };
 
   const tapRep = (x = innerWidth / 2, yy = innerHeight * 0.4) => {
@@ -74,7 +79,7 @@ export default function TapCounter({ exercise, target, onDone, onCancel, headlin
     if (sec === 0) { sfx('go'); buzz('heavy'); return; }
     if (sec === target) { sfx('set'); buzz('success'); burst('chalk'); }
     else sfx('tick');
-    coachSay(timed && sec === target ? { text: 'Time. Press done', kind: 'info' } : holdLine(sec - 1, sec, target), true);
+    coachSay(timed && sec === target ? { text: 'Time. Press done', kind: 'info' } : soft && sec === target ? { text: 'Target. That is enough', kind: 'info' } : holdLine(sec - 1, sec, target), true);
   }, [lead, sec]);
 
   // leaving in the middle stops the talking; a finished set may still be told how it went
@@ -100,19 +105,20 @@ export default function TapCounter({ exercise, target, onDone, onCancel, headlin
       )}
       <div ref={foot} className="stack" style={{ position: 'relative', zIndex: 2, gap: 16 }}>
         <div style={{ minHeight: 78, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', pointerEvents: 'none' }} aria-live="polite">
-          {ghost && <p className="h3">{value > ghost.score ? `You passed ${ghost.name}` : `${ghost.name} did ${ghost.score}`}</p>}
-          <p key={hit ? 'h' : near ? `n${left}` : 'c'} className={`cast h1 ${near || hit ? 'pop' : 'slidein'}`} style={{ transformOrigin: '0 100%' }}>
-            {lead ? 'Get into position' : hit ? (value > target ? `${value - target} extra` : timed ? 'Time is up' : hold ? 'Target. Hold longer?' : 'Target. Two more?') : hold ? (startAt ? (near ? 'Almost there' : exercise.cues[0]) : 'Press start when ready') : n === 0 ? 'Tap anywhere, once per rep' : left === 1 ? 'Last one' : `${left} to go`}
-          </p>
+          {ghost && <p className="h3">{ghost.name} did {ghost.score}{exercise.camera ? '. Only a camera set can take it' : value > ghost.score ? '. You passed it' : ''}</p>}
+          <div className="row" style={{ alignItems: 'flex-end' }}>
+            <p key={hit ? 'h' : near ? `n${left}` : 'c'} className={`cast h1 grow ${near || hit ? 'pop' : 'slidein'}`} style={{ transformOrigin: '0 100%' }}>
+              {lead ? 'Get into position' : hit ? (value > target ? `${value - target} extra` : timed ? 'Time is up' : soft ? 'Target. That is enough' : hold ? 'Target. Hold longer?' : 'Target. Two more?') : hold ? (startAt ? (near ? 'Almost there' : exercise.cues[0]) : 'Press start when ready') : n === 0 ? 'Tap anywhere, once per rep' : left === 1 ? 'Last one' : `${left} to go`}
+            </p>
+            {!hold && n > 0 && <IconBtn icon="minus" label="Take one rep off" onClick={() => setN(n - 1)} style={{ pointerEvents: 'auto', background: 'var(--wash)' }} />}
+          </div>
         </div>
         <div className="row">
+          <Btn kind="soft" size="lg" onClick={() => finish(onHurt)}>It hurts</Btn>
           {hold ? (startAt === null
             ? <Btn size="lg" block onClick={() => { unlockAudio(); coachSay(startLine(exercise, tip), true); setNow(Date.now()); setStartAt(Date.now() + 3000); }}>Start timer</Btn>
             : <Btn size="lg" block onClick={() => (lead ? setStartAt(null) : finish())}>{lead ? 'Cancel' : timed && hit ? 'Done' : 'Stop'}</Btn>)
-            : <>
-              <Btn kind="soft" size="lg" aria-label="Take one rep off" disabled={n === 0} onClick={() => setN(n - 1)} icon="minus" />
-              <Btn key={hit ? 'b' : 'd'} className={hit ? 'pop' : ''} kind={hit ? undefined : 'soft'} size="lg" block disabled={n === 0} onClick={() => finish()}>{hit ? 'Bank it' : 'Done'}</Btn>
-            </>}
+            : <Btn key={hit ? 'b' : 'd'} className={hit ? 'pop' : ''} kind={hit ? undefined : 'soft'} size="lg" block disabled={n === 0} onClick={() => finish()}>{hit ? 'Bank it' : 'Done'}</Btn>}
         </div>
       </div>
     </div>

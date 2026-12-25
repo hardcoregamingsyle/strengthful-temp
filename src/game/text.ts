@@ -1,4 +1,5 @@
-import type { GameState, Profile, SessionLog } from '../types';
+import { painDetail } from '../engine/spots';
+import type { GameState, Profile, SessionLog, Settings } from '../types';
 import { addDays, at, dayKey, daysBetween, mondayOf, weekday } from './dates';
 import { activeDays, habitOf, trainedInWeekBefore } from './state';
 
@@ -83,14 +84,42 @@ function lastActive(g: GameState, profile: Profile, sessions: SessionLog[]): str
   return last;
 }
 
-export function reminderPlan(g: GameState, profile: Profile, sessions: SessionLog[], now: number): { at: number; title: string; body: string }[] {
+type Reminder = { at: number; title: string; body: string };
+
+const BREAKS_A_DAY = 5, BREAK_DAYS = 5;
+
+/** "Get up and move" nudges between two hours of the day, spread evenly, never at night. */
+function breakPlan(sit: Settings['sitBreaks'], profile: Profile, now: number): Reminder[] {
+  if (!sit || ![sit.everyMin, sit.fromHour, sit.toHour].every(Number.isFinite)) return [];
+  const every = Math.max(15, Math.round(sit.everyMin));
+  const end = Math.min(QUIET_START - 1, Math.round(sit.toHour * 60));
+  const times: number[] = [];
+  for (let t = Math.round(sit.fromHour * 60) + every; t <= end; t += every) if (t >= QUIET_END) times.push(t);
+  const n = times.length;
+  const picked = n <= BREAKS_A_DAY ? times : Array.from({ length: BREAKS_A_DAY }, (_, i) => times[Math.round((i * (n - 1)) / (BREAKS_A_DAY - 1))]!);
+  const pain = painDetail(profile, now);
+  // chin tucks only when the neck has nothing sharp or worse going on
+  const tuck = profile.neckClear !== false && !pain.avoid.has('neck') && !pain.recovering.has('neck');
+  const bodies = ['Walk or march on the spot for a bit.', tuck ? 'A short walk, then a few gentle chin tucks.' : 'A short walk is worth a try.'];
+  const out: Reminder[] = [];
+  for (let d = 0; d < BREAK_DAYS; d++) {
+    const key = addDays(dayKey(now), d);
+    picked.forEach((t, i) => { const when = at(key, t); if (when > now) out.push({ at: when, title: 'Up for 2 minutes?', body: bodies[i % bodies.length]! }); });
+  }
+  return out;
+}
+
+/** `daily: false` leaves out the training reminders, so sitting breaks can be on by themselves. */
+export function reminderPlan(
+  g: GameState, profile: Profile, sessions: SessionLog[], now: number, opts: { sitBreaks?: Settings['sitBreaks']; daily?: boolean } = {},
+): Reminder[] {
   const today = dayKey(now);
   const last = lastActive(g, profile, sessions);
   const minute = usualMinute(profile, sessions);
   const anchor = profile.anchor.trim().replace(/[.!]+$/, '').replace(/^after (i )?/i, '');
-  const out: { at: number; title: string; body: string }[] = [];
+  const out: Reminder[] = [];
   const trainedToday = activeDays(g).includes(today) || sessions.some((s) => dayKey(s.startedAt) === today);
-  for (let i = 0; i < 8 && out.length < 7; i++) {
+  for (let i = 0; i < 8 && out.length < 7 && opts.daily !== false; i++) {
     const key = addDays(today, i);
     const time = at(key, minute);
     if (time <= now || (i === 0 && trainedToday) || time > now + 7 * 86400000) continue;
@@ -105,8 +134,11 @@ export function reminderPlan(g: GameState, profile: Profile, sessions: SessionLo
     else msg = MESSAGES[n % MESSAGES.length]!;
     out.push({ at: time, title: msg[0], body: msg[1].replace('{anchor}', anchor ? `After you ${anchor}: ` : '') });
   }
-  return out;
+  return [...out, ...breakPlan(opts.sitBreaks, profile, now)].sort((a, b) => a.at - b.at);
 }
+
+/** Phones keep a limited number of waiting notifications. */
+const SLOTS = 40;
 
 export async function syncReminders(list: { at: number; title: string; body: string }[]): Promise<void> {
   try {
@@ -115,10 +147,10 @@ export async function syncReminders(list: { at: number; title: string; body: str
     const { LocalNotifications } = await import('@capacitor/local-notifications');
     let perm = await LocalNotifications.checkPermissions();
     if (perm.display !== 'granted' && list.length) perm = await LocalNotifications.requestPermissions();
-    await LocalNotifications.cancel({ notifications: Array.from({ length: 14 }, (_, i) => ({ id: 7000 + i })) });
+    await LocalNotifications.cancel({ notifications: Array.from({ length: SLOTS }, (_, i) => ({ id: 7000 + i })) });
     if (perm.display !== 'granted') return;
     const now = Date.now();
-    const notifications = list.filter((r) => r.at > now).slice(0, 14)
+    const notifications = list.filter((r) => r.at > now).slice(0, SLOTS)
       .map((r, i) => ({ id: 7000 + i, title: r.title, body: r.body, schedule: { at: new Date(r.at) } }));
     if (notifications.length) await LocalNotifications.schedule({ notifications });
   } catch {

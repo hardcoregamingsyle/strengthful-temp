@@ -21,6 +21,10 @@ function seed(kind: string) {
     name: 'Sam', heightCm: 172, weightKg: null, goals: ['strength', 'posture'], equipment: ['wall'] as Equipment[], sore: [],
     minutes: 15, daysPerWeek: 5, anchor: 'brush my teeth', remindHour: 18, reason: 'I want to do ten pull-ups by summer', createdAt: now, ...p,
   };
+  // ?hurt=1 gives them aches and a way of standing, to see the screens that show those
+  if (new URLSearchParams(location.search).get('hurt')) Object.assign(profile, {
+    pain: [{ spot: 'neck', kind: 'stiff', level: 1, t: now }, { spot: 'knee', kind: 'sharp', level: 3, t: now }], sore: ['ankle'], posture: ['headForward', 'roundShoulders'],
+  } satisfies Partial<Profile>);
   useApp.getState().resetAll();
   let brain = engine.snapshot(engine.initBrain(profile, a, now), now);
   let g = game.tick(game.initGame(now), { profile, now }).game;

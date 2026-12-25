@@ -1,5 +1,5 @@
 /**
- * Notices walking, jogging, running and cycling by itself, with no Start button.
+ * Notices walking, hiking, jogging, running and cycling by itself, with no Start button.
  * Android: a background service stores the readings, and this works through them whenever the app is open.
  * Browser: listens to the motion sensor while the page is open.
  */
@@ -7,7 +7,7 @@ import { createElement, useSyncExternalStore } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { LiveMotion } from '../../../types';
 import { Outings, type Outing } from '../../../motion/outings';
-import { decodeMotion, recorder, type Cursor, type Recorder } from '../../../motion/native';
+import { decodeMotion, decodePressure, recorder, type Cursor, type Recorder } from '../../../motion/native';
 import { useApp } from '../../../store/store';
 import { fmtTime, toast } from '../../components/kit';
 import { AskSheet } from './AskSheet';
@@ -23,6 +23,8 @@ export interface Auto {
   waveNew: number;
   /** Android only: false means the quiet notification is hidden */
   notifications: boolean;
+  /** Android only: false means this phone cannot feel height, so hill walks count as walks */
+  barometer: boolean;
   /** working through readings recorded while the app was closed */
   catching: boolean;
 }
@@ -32,7 +34,7 @@ const PREF = 'sf-auto';
 const read = () => { try { return localStorage.getItem(PREF); } catch { return null; } };
 const write = (on: boolean) => { try { localStorage.setItem(PREF, on ? '1' : '0'); } catch { /* private mode */ } };
 
-let state: Auto = { status: 'off', live: null, wave: [], waveAt: 0, waveNew: 0, notifications: true, catching: false };
+let state: Auto = { status: 'off', live: null, wave: [], waveAt: 0, waveNew: 0, notifications: true, barometer: true, catching: false };
 const subs = new Set<() => void>();
 const set = (p: Partial<Auto>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
 export const useAuto = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => state);
@@ -89,14 +91,19 @@ function runNative(r: Recorder): () => void {
       const began = since;
       for (;;) {
         const d = await r.drain(at);
-        const motion = decodeMotion(d.data);
+        const motion = decodeMotion(d.data), air = decodePressure(d.data);
+        // air pressure is given in step with the movement it belongs to
+        let a = 0;
+        const airUpTo = (t: number) => { for (; a < air.length && air[a].t <= t; a++) outings!.pressure(air[a].t, air[a].hPa); };
         for (const m of motion) {
           if (over) return;
+          airUpTo(m.t);
           outings!.push(m);
           // a long backlog is worked through a little at a time, so the screen stays smooth
           if (performance.now() - since > 12) { await breathe(); since = performance.now(); }
         }
         if (over) return;
+        airUpTo(Infinity);
         if (motion.length) {
           const end = motion[motion.length - 1].t, last = files[files.length - 1];
           if (last?.seq === d.file) last.end = end; else files.push({ seq: d.file, end });
@@ -124,14 +131,14 @@ function runNative(r: Recorder): () => void {
   const wake = () => {
     if (document.visibilityState !== 'visible') return;
     void r.status().then((s) => {
-      set({ notifications: s.notifications });
+      set({ notifications: s.notifications, barometer: s.barometer });
       // Android can kill the recorder while the app waits in the background
       if (!s.running && !over) void r.start().catch(() => {});
     }).catch(() => {});
     void pump();
   };
   r.start()
-    .then((s) => { if (!over) set({ notifications: s.notifications, status: s.sensor ? 'on' : 'unavailable' }); })
+    .then((s) => { if (!over) set({ notifications: s.notifications, barometer: s.barometer, status: s.sensor ? 'on' : 'unavailable' }); })
     .catch(() => { if (!over) set({ status: 'blocked' }); })
     .finally(wake);
   const timer = setInterval(() => void pump(), 2000);

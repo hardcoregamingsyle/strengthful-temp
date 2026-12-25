@@ -1,4 +1,4 @@
-import type { GameState } from '../types';
+import type { GameState, Pattern } from '../types';
 import { addDays, dayKey, mondayOf } from './dates';
 
 /** Counters for one local day, used for caps and quest progress. */
@@ -9,6 +9,18 @@ export interface DayStats {
   cleanReps: number;
   boostMin: number;
 }
+
+/** What compacted-away sets added up to (see compact.ts). */
+export interface Archive {
+  cleanReps: number;
+  posture: number;
+  patterns: Pattern[];
+  /** best witnessed set per exercise */
+  best: Record<string, number>;
+}
+
+/** The run as it stood just before one finished day was judged. A walk found later is judged again from there. */
+export interface Judged { day: string; current: number; freezes: number; repair: GameState['streak']['repair'] }
 
 /** Extra bookkeeping the shared GameState has no field for. Persist it with the rest. */
 export interface Habit {
@@ -27,6 +39,11 @@ export interface Habit {
   /** past days, newest last, for scaling quests */
   recent: DayStats[];
   totals: { moveM: number; steps: number; climbM: number };
+  /** the quests of the day before these ones, so a walk found later can still finish them */
+  before?: GameState['quests'];
+  archive?: Archive;
+  /** the last two weeks, oldest first */
+  judged?: Judged[];
 }
 
 export interface HabitState extends GameState { habit?: Habit }

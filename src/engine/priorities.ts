@@ -16,8 +16,6 @@ const PRESENCE: Record<Side, Weights> = {
   woman: { upperBack: 1, glutes: 1, shoulders: 0.9, lats: 0.8, abs: 0.8, quads: 0.7, hamstrings: 0.7, obliques: 0.6 },
 };
 const POSTURE: Weights = { upperBack: 0.3, lowerBack: 0.2, neck: 0.2, abs: 0.15, glutes: 0.1 };
-/** Over 60: the muscles that keep you on your feet. */
-const STEADY: Weights = { quads: 0.3, glutes: 0.3, calves: 0.25, lowerBack: 0.1 };
 
 const sides = (p: Profile): Side[] => (p.gender === 'man' || p.gender === 'woman' ? [p.gender] : ['man', 'woman']);
 const mix = (p: Profile, table: Record<Side, Weights>, m: Muscle): number =>
@@ -28,11 +26,11 @@ export const isPresenceMuscle = (p: Profile, m: Muscle): boolean => mix(p, PRESE
 export const isKeyPresence = (p: Profile, m: Muscle): boolean => mix(p, PRESENCE, m) >= 0.8;
 
 export function priorities(p: Profile): { strength: Record<Muscle, number>; stamina: Record<Muscle, number> } {
-  const shape = (p.age < 16 ? 0.5 : 1) * (p.goals.includes('muscle') ? 1.5 : 1);
+  const shape = p.goals.includes('muscle') ? 1.5 : 1;
   const presence = p.goals.includes('presence') ? 1 : 0.15;
   const strength = Object.fromEntries(MUSCLES.map((m) => [m,
     1 + mix(p, SHAPE, m) * shape + mix(p, PRESENCE, m) * presence
-    + (p.goals.includes('posture') ? POSTURE[m] ?? 0 : 0) + (p.age > 60 ? STEADY[m] ?? 0 : 0),
+    + (p.goals.includes('posture') ? POSTURE[m] ?? 0 : 0),
   ])) as Record<Muscle, number>;
   const lasting = p.goals.includes('stamina') || p.goals.includes('energy');
   return { strength, stamina: { ...strength, heart: lasting ? 1.8 : 1 } };

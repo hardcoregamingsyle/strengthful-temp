@@ -407,12 +407,13 @@ const birddog: Spec = {
 
 export function specFor(ex: Exercise): Spec {
   const d: Detector = ex.camera?.detector ?? 'squat';
-  const table: Record<Detector, () => Spec> = {
+  // head lifts never come here: they have their own coach (neck.ts)
+  const table: Record<Exclude<Detector, 'necklift'>, () => Spec> = {
     pushup: () => pushup(ex), pike: () => pike(ex), dip: () => dip, pullup: () => pullup, row: () => row(ex), hang,
     squat: () => squat(ex), lunge: () => lunge, hinge: () => hinge, bridge: () => bridge, calf: () => calf,
     situp: () => situp(ex), legraise: () => legraise(ex), plank: () => plank, sideplank: () => sideplank,
     hollow: () => hollow, wallsit: () => wallsit, superman: () => superman(ex), jack: () => jack,
-    highknee: () => highknee, climber: () => climber, burpee: () => burpee, wallangel: () => wallangel, birddog: () => birddog, necklift: () => situp(ex),
+    highknee: () => highknee, climber: () => climber, burpee: () => burpee, wallangel: () => wallangel, birddog: () => birddog,
   };
-  return table[d]();
+  return table[d as Exclude<Detector, 'necklift'>]();
 }

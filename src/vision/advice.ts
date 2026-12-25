@@ -40,6 +40,10 @@ const ADVICE: Record<string, string> = {
   'Come up a little': 'Come up a little, so your thighs are about level with the floor.',
   'Lift your knees, one then the other': 'Bring your knees up one after the other and pick a pace you can keep to the end.',
   'Drive your knees in': 'Bring each knee right in towards your chest and pick a pace you can keep to the end.',
+  'Keep your chin tucked': 'Make a small double chin first and keep it while your head is up.',
+  'Only your head lifts': 'Keep your shoulders and back where they are. Only your head comes up, and not far.',
+  'Hands off your head': 'Rest your hands on your tummy so your neck does the work.',
+  'A bit lower': 'Lift less high. Just clear of the floor or cushion is enough.',
 };
 
 /** Where one kind of move needs its own words. */

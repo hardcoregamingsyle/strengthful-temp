@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CoachState, Exercise, RepEvent } from '../../../types';
 import { PoseCamera, createCoach, drawSkeleton, setupHint, synthFrames, type PoseStatus } from '../../../vision';
+import type { NeckState } from '../../../vision/neck';
 import { useApp } from '../../../store/store';
-import { Btn, IconBtn, Sleeve } from '../../components/kit';
+import { Btn, IconBtn, Sleeve, toast } from '../../components/kit';
 import { sfx, setSound, unlockAudio } from '../../fx/sound';
 import { buzz } from '../../fx/haptics';
 import { hush, setVoice } from '../../fx/voice';
 import { cueLine, holdLine, startLine } from '../../fx/lines';
 import { coachSay, repFeel, tracker, type SetResult } from './feel';
+import HurtSheet, { tellCoach } from './Hurt';
 import { WK_CSS } from './style';
 import { useShot } from '../../stage';
 
@@ -24,15 +26,20 @@ export interface CoachCameraProps {
   tip?: string;
   /** "Count myself": falls back to onCancel */
   onTap?: (blocked: boolean) => void;
+  /** "It hurts": gets what was done so far. Without it the camera asks about the pain itself, then leaves */
+  onHurt?: (r: SetResult) => void;
 }
 
 const IDLE: CoachState = { phase: 'searching', reps: 0, cleanReps: 0, holdSec: 0, depth: 0, form: 100, cue: null, cueKind: null, badJoints: [] };
 
-export default function CoachCamera({ exercise, target, onDone, onCancel, onRep, headline, ghost, tip, onTap }: CoachCameraProps) {
+export default function CoachCamera({ exercise, target, onDone, onCancel, onRep, headline, ghost, tip, onTap, onHurt }: CoachCameraProps) {
   const calm = useApp((s) => s.settings.calm);
   const sound = useApp((s) => s.settings.sound || s.settings.voice);
   const setSettings = useApp((s) => s.setSettings);
   const hold = exercise.mode === 'hold';
+  const neck = exercise.camera?.detector === 'necklift';
+  /* neck training stops with strength to spare: at the target nobody is asked for more */
+  const soft = exercise.role === 'neck' && exercise.id !== 'neck-test';
 
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -50,18 +57,37 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
   const [count, setCount] = useState<number | null>(null);
   const [live, setLive] = useState(false);
   const [golden, setGolden] = useState(0);
+  const [hurting, setHurting] = useState(false);
 
   const ref = useRef({ live: false, counting: false, held: 0, done: false, over: false, said: null as string | null, repped: false, hit: false, full: false });
-  const props = useRef({ onDone, onRep, target });
-  props.current = { onDone, onRep, target };
+  const props = useRef({ onDone, onRep, onCancel, target });
+  props.current = { onDone, onRep, onCancel, target };
 
+  const result = (): SetResult => {
+    const s = coach.summary();
+    return { done: s.done, cleanReps: s.cleanReps, form: s.done ? s.form : null, source: 'camera', slowdown: s.slowdown, fix: s.topFix, over: ref.current.over };
+  };
   const finish = () => {
     const r = ref.current;
     if (r.done) return;
     r.done = true;
     cam.stop();
-    const s = coach.summary();
-    props.current.onDone({ done: s.done, cleanReps: s.cleanReps, form: s.done ? s.form : null, source: 'camera', slowdown: s.slowdown, fix: s.topFix, over: r.over });
+    const out = result();
+    // a head lift that never got going is not a score of nothing
+    if (neck && !out.done) { toast('Nothing counted this time'); props.current.onCancel(); return; }
+    props.current.onDone(out);
+  };
+  const hurt = () => {
+    const r = ref.current;
+    r.done = true;
+    cam.stop(); hush(); setCount(null);
+    if (onHurt) onHurt(result()); else setHurting(true);
+  };
+  /** the camera could not judge it: start the whole check again */
+  const again = () => {
+    const r = ref.current;
+    coach.reset(); r.live = false; r.counting = false; r.said = null; r.over = false; r.hit = false; r.held = 0;
+    setLive(false); setCount(null); setSt(IDLE);
   };
   const leave = (blocked?: boolean) => { cam.stop(); if (blocked === undefined || !onTap) onCancel(); else onTap(blocked); };
 
@@ -117,7 +143,7 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
         else if (!r.counting && (s.phase === 'ready' || s.phase === 'holding')) countIn();
       } else {
         const sec = Math.floor(s.holdSec);
-        if (hold && sec > r.held) { sfx('tick'); coachSay(holdLine(r.held, sec, t)); r.held = sec; }
+        if (hold && sec > r.held) { sfx('tick'); coachSay(soft && t && sec >= t ? null : holdLine(r.held, sec, t)); r.held = sec; }
         if (t && (hold ? sec : s.reps) >= t && !r.hit) { r.hit = true; sfx('set'); buzz('success'); }
         const full = !hold && s.depth > 0.9;
         if (full && !r.full) sfx('tick');
@@ -163,12 +189,15 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
   const hit = !!target && live && value >= target;
   const blocked = !demo && (status === 'denied' || status === 'nocamera' || status === 'failed');
   const loading = !demo && (status === 'loading' || status === 'model');
+  const unreadable = !demo && !blocked && !!(st as NeckState).unreadable;
   /* until there is a picture, the statue shows the move in the studio */
   const studio = loading || blocked;
   useShot(studio ? { pose: exercise.anim, muscles: exercise.muscles, spin: true, rect: [0.03, 0.12, 0.97, blocked ? 0.54 : 0.74] } : { pose: 'stand', hidden: true });
   const toggleSound = () => { setSound(!sound); setVoice(!sound); setSettings({ sound: !sound, voice: !sound }); };
 
   return (
+    <>
+    {hurting && <HurtSheet exercise={exercise} onClose={onCancel} onPick={(h) => { tellCoach(h); onCancel(); }} />}
     <div className={`wk-full ${studio ? '' : 'wk-cam'}`} role="group" aria-label={`Camera coach, ${exercise.name}`}>
       <style>{WK_CSS}</style>
       <div className="wk-layer" style={wide && !demo ? { inset: 'auto 0', top: '50%', height: 'auto', aspectRatio: wide, transform: 'translateY(-54%)' } : undefined}>
@@ -196,16 +225,17 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
             {/* the camera gave up part way: what it already saw is not thrown away */}
             {live && value > 0 && <Btn size="lg" block onClick={finish}>Bank {value} {hold ? 'seconds' : value === 1 ? 'rep' : 'reps'}</Btn>}
             <Btn kind={live && value > 0 ? 'soft' : undefined} size="lg" block onClick={() => leave(true)}>Count myself</Btn>
+            <Btn kind="soft" block onClick={hurt}>It hurts</Btn>
             {exercise.camera && <Btn kind="soft" block onClick={() => { setSt(IDLE); setDemo(true); }}>Watch the coach work</Btn>}
           </div>
         ) : (
           <>
-            {!hold && !loading && (
+            {(!hold || neck) && !loading && !unreadable && (
               <div className={`wk-meter ${st.depth > 0.9 ? 'hit' : ''}`} role="meter" aria-label="Depth" aria-valuenow={Math.round(st.depth * 100)} aria-valuemin={0} aria-valuemax={100}>
                 <i style={{ height: `${st.depth * 100}%` }} />
               </div>
             )}
-            {!loading && (
+            {!loading && !unreadable && (
               <div style={{ marginTop: 8 }}>
                 <div ref={num} key={shown} className="cast num wk-giant bump" style={{ color: golden && golden === shown ? 'var(--pop)' : '#fff', width: 'fit-content' }}>{shown}</div>
                 {golden > 0 && golden === shown && <div className="cast h2 pop" style={{ color: 'var(--pop)' }}>Golden rep</div>}
@@ -225,19 +255,33 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
               ) : (
                 <div className="wk-shade" style={{ padding: '18px 22px' }} aria-live="polite">
                   <div className="cast h2" style={{ color: st.cueKind === 'fix' ? 'var(--pop)' : '#fff' }}>
-                    {st.cue ?? (hit ? (hold ? 'Target. Keep holding' : 'Target. Two more?') : live ? tip ?? exercise.cues[1] : 'Get into position')}
+                    {st.cue ?? (hit ? (soft ? 'Target. Head down and rest' : hold ? 'Target. Keep holding' : 'Target. Two more?') : live || demo ? tip ?? exercise.cues[1] : 'Get into position')}
                   </div>
-                  {!live && !demo && <div className="small dim" style={{ marginTop: 6 }}>{setupHint(exercise)} Video never leaves this phone.</div>}
-                  {(live || demo) && <div className="row small" style={{ marginTop: 10 }}><span>Form</span><div className="grow"><Sleeve thin value={st.form / 100} label="Form score" /></div><span className="num">{Math.round(st.form)}</span></div>}
+                  {unreadable && <div className="small dim" style={{ marginTop: 6 }}>Lie still until I ask, then lift. More light or a closer phone helps. Counting yourself is not checked.</div>}
+                  {!live && !demo && !unreadable && <div className="small dim" style={{ marginTop: 6 }}>{setupHint(exercise)} Video never leaves this phone.</div>}
+                  {(live || demo) && !unreadable && <div className="row small" style={{ marginTop: 10 }}><span>Form</span><div className="grow"><Sleeve thin value={st.form / 100} label="Form score" /></div><span className="num">{Math.round(st.form)}</span></div>}
                 </div>
               )}
-              {demo ? <Btn size="lg" block onClick={() => leave(false)}>Count myself</Btn>
-                : live ? <Btn size="lg" block onClick={finish}>{hit ? 'Bank it' : 'Done'}</Btn>
-                : !loading && count === null && <Btn size="lg" block onClick={countIn}>Start now</Btn>}
+              {demo ? <Btn size="lg" block onClick={() => leave(false)}>Count myself</Btn> : unreadable ? (
+                <>
+                  <Btn size="lg" block onClick={() => leave(false)}>Count myself</Btn>
+                  <div className="row">
+                    <Btn kind="soft" size="lg" className="wk-hurt" onClick={hurt}>It hurts</Btn>
+                    <Btn kind="soft" size="lg" className="wk-hurt" block onClick={again}>Try again</Btn>
+                  </div>
+                </>
+              ) : (
+                <div className="row">
+                  <Btn kind="soft" size="lg" className="wk-hurt" block={!live && (loading || count !== null)} onClick={hurt}>It hurts</Btn>
+                  {live ? <Btn size="lg" block onClick={finish}>{hit ? 'Bank it' : 'Done'}</Btn>
+                    : !loading && count === null && <Btn size="lg" block onClick={countIn}>Start now</Btn>}
+                </div>
+              )}
             </div>
           </>
         )}
       </div>
     </div>
+    </>
   );
 }

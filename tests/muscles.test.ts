@@ -3,6 +3,7 @@ import { EX, EXERCISES } from '../src/data/exercises';
 import { MUSCLES } from '../src/types';
 import type { Assessment, BrainState, Equipment, Gender, Goal, Muscle, PlanRequest, Profile, SessionLog, SessionPlan, SetLog, SoreSpot } from '../src/types';
 import * as E from '../src/engine';
+import { loads } from '../src/engine/spots';
 
 let seed = 7;
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -12,7 +13,7 @@ const GEAR: Equipment[] = ['bar', 'chair', 'wall', 'table', 'band', 'dumbbell', 
 const SORE: SoreSpot[] = ['knee', 'shoulder', 'wrist', 'elbow', 'lowerBack', 'neck', 'ankle'];
 
 const profile = (o: Partial<Profile> = {}): Profile => ({
-  name: 'x', age: 30, heightCm: null, weightKg: null, goals: ['strength'], equipment: ['wall', 'chair'], sore: [], minutes: 20,
+  name: 'x', heightCm: null, weightKg: null, goals: ['strength'], equipment: ['wall', 'chair'], sore: [], minutes: 20,
   daysPerWeek: 4, anchor: 'tea', remindHour: 18, reason: '', createdAt: T0, ...o,
 });
 const assess: Assessment = { pushups: 9, pushupKind: 'full', squats: 25, plankSec: 45, pullups: null, hangSec: null, experience: 2, jogMin: 8 };
@@ -116,8 +117,8 @@ describe('who gets the credit', () => {
 describe('getting to know you', () => {
   const signedUp = ['pushup', 'squat', 'plank', 'pullup', 'hang'];
   it('gives 6 to 9 camera moves that cover a lot and repeat nothing', () => {
-    for (const equipment of [[], ['wall'], ['chair', 'wall', 'table', 'bar', 'backpack']] as Equipment[][]) for (const age of [13, 16, 35, 70]) {
-      const list = E.assessmentTests(profile({ age, equipment }));
+    for (const equipment of [[], ['wall'], ['chair', 'wall', 'table', 'bar', 'backpack']] as Equipment[][]) {
+      const list = E.assessmentTests(profile({ equipment }));
       expect(list.length).toBeGreaterThanOrEqual(6);
       expect(list.length).toBeLessThanOrEqual(9);
       for (const e of list) {
@@ -125,7 +126,7 @@ describe('getting to know you', () => {
         expect(signedUp).not.toContain(e.id);
         expect(e.noisy).not.toBe(true);
         expect(e.equipment.every((q) => equipment.includes(q))).toBe(true);
-        if (age < 16 || age > 60) expect(e.level).toBeLessThanOrEqual(30);
+        if (e.role !== 'neck') expect(e.level).toBeLessThanOrEqual(30);
       }
       const covered = new Set(list.flatMap((e) => Object.keys(e.muscles)));
       expect(covered.size).toBeGreaterThanOrEqual(11);
@@ -137,8 +138,8 @@ describe('getting to know you', () => {
       const p = profile({ sore: SORE.filter(() => rnd() < 0.4), equipment: GEAR.filter(() => rnd() < 0.4) });
       for (const e of E.assessmentTests(p)) expect((e.avoidIf ?? []).some((s) => p.sore.includes(s))).toBe(false);
     }
-    // where it breaks: with everything sore and no gear only 3 safe camera moves exist
-    expect(E.assessmentTests(profile({ sore: SORE, equipment: [] })).map((e) => e.id).sort()).toEqual(['bird-dog', 'bridge', 'march']);
+    // where it breaks: with seven spots sore every testable move loads one of them, so there is nothing to ask
+    expect(E.assessmentTests(profile({ sore: SORE, equipment: [] }))).toEqual([]);
   });
 
   it('a typed number raises far less than a camera count', () => {
@@ -221,25 +222,29 @@ describe('the planner', () => {
     }
   });
 
-  it('keeps hidden work safe: sore spots, gear, quiet and under 16', () => {
-    let chins = 0;
+  it('keeps hidden work safe: sore spots, gear, quiet, new and weak people', () => {
+    let necks = 0;
     for (let i = 0; i < 60; i++) {
-      const age = [13, 15, 17, 30, 68][i % 5];
-      const p = profile({ age, gender: (['man', 'woman', 'unsaid'] as Gender[])[i % 3], goals: ['presence', 'muscle'], sore: i % 2 ? ['knee'] : SORE.filter(() => rnd() < 0.2), equipment: GEAR.filter(() => rnd() < 0.5), minutes: 8 + (i % 30) });
+      const p = profile({ gender: (['man', 'woman', 'unsaid'] as Gender[])[i % 3], goals: ['presence', 'muscle'], sore: i % 2 ? ['knee'] : SORE.filter(() => rnd() < 0.2), equipment: GEAR.filter(() => rnd() < 0.5), minutes: 8 + (i % 30) });
       const quiet = i % 4 < 2;
       const { brain, plans } = train(p, 5, { quiet, minutes: p.minutes });
       sane(brain);
-      for (const plan of plans) for (const s of plan.steps) {
-        const e = EX[s.exerciseId];
-        expect((e.avoidIf ?? []).some((x) => p.sore.includes(x))).toBe(false);
-        expect(e.equipment.every((q) => p.equipment.includes(q))).toBe(true);
-        if (quiet) expect(e.noisy).not.toBe(true);
-        if (p.sore.includes('knee')) expect(e.id).not.toBe('wall-sit');
-        if (age < 16 && (e.muscles.neck ?? 0) >= 0.5) { chins++; expect(e.id).toBe('chin-tuck'); expect(s.target).toBeLessThanOrEqual(5); }
-        if (age < 16 && e.role !== 'mobility') expect(s.target).toBeLessThanOrEqual(Math.max(e.mode === 'hold' ? 5 : 1, s.predictedMax - (e.mode === 'hold' ? 5.9 : 2.9)));
-      }
+      plans.forEach((plan, day) => {
+        for (const s of plan.steps) {
+          const e = EX[s.exerciseId];
+          expect(loads(e).some((x) => p.sore.includes(x)), e.id).toBe(false);
+          expect(e.equipment.every((q) => p.equipment.includes(q))).toBe(true);
+          if (quiet) expect(e.noisy).not.toBe(true);
+          if (p.sore.includes('knee')) expect(e.id).not.toBe('wall-sit');
+          // the neck was never measured: nothing past the chin tuck and the hand press
+          if ((e.muscles.neck ?? 0) >= 0.5) { necks++; expect(['chin-tuck', 'neck-press']).toContain(e.id); }
+          if (e.id === 'chin-tuck') expect(s.target).toBeLessThanOrEqual(5);
+          // the first five lessons are new ground: reps in reserve on everything that is real work
+          if (day < 5 && (e.role === 'ladder' || e.role === 'cardio')) expect(s.target, e.id).toBeLessThanOrEqual(Math.max(e.mode === 'hold' ? 5 : 1, s.predictedMax - (e.mode === 'hold' ? 5.9 : 2.9)));
+        }
+      });
     }
-    expect(chins).toBeGreaterThan(0);
+    expect(necks).toBeGreaterThan(0);
   }, 60000);
 
   it('reacts to what the camera saw', () => {
@@ -301,13 +306,13 @@ describe('what stress runs turned up', () => {
     }
   });
 
-  it('no jumping past 60, no extra neck work on a sore neck, warm-ups stay easy', () => {
+  it('no jumping on a sore leg, no neck work on a sore neck, warm-ups stay easy', () => {
     for (let i = 0; i < 40; i++) {
-      const old = i % 2 === 0;
-      const p = profile({ age: old ? 68 : 30, gender: 'man', goals: ['presence', 'stamina'], sore: old ? [] : ['neck'], equipment: GEAR.filter(() => rnd() < 0.5), minutes: 10 + i });
+      const leg = i % 2 === 0;
+      const p = profile({ gender: 'man', goals: ['presence', 'stamina'], sore: leg ? ['knee'] : ['neck'], equipment: GEAR.filter(() => rnd() < 0.5), minutes: 10 + i });
       for (const plan of train(p, 6, { minutes: p.minutes }).plans) for (const s of plan.steps) {
-        if (old) expect(EX[s.exerciseId].noisy).not.toBe(true);
-        else if (s.exerciseId === 'chin-tuck') expect(s.reason).not.toMatch(/neck/i);
+        if (leg) expect(EX[s.exerciseId].noisy).not.toBe(true);
+        else expect(loads(EX[s.exerciseId])).not.toContain('neck');
         if (s.block === 'warmup') expect(s.target).toBeLessThanOrEqual(Math.max(1, s.predictedMax * 0.6 + 0.1));
       }
     }
@@ -326,6 +331,15 @@ describe('what stress runs turned up', () => {
     expect(E.applySet(b, set('squat', { t: T0 + DAY })).fatigueT).toBe(T0 + DAY);
   });
 
+  it('a run found days later keeps the tiredness of the work done since, and moves no clock back', () => {
+    const now = T0 + 5 * DAY;
+    const b = E.applySet(start(), set('squat', { t: now, done: 30, target: 30, predictedMax: 35 }));
+    const late = E.applyMove(b, { id: 'm', startedAt: T0 + DAY, endedAt: T0 + DAY + 1800000, kind: 'run', steps: 4000, distanceM: 4000, climbM: 0, activeSec: 1800, rejectedSec: 0, avgCadence: 160, usedGps: true, xp: 0 }, now);
+    expect(late.fatigueT).toBe(b.fatigueT);
+    for (const m of ['quads', 'glutes', 'heart'] as const) expect(late.fatigue[m]).toBeGreaterThanOrEqual(b.fatigue[m]);
+    expect(late.ability.engine.t).toBeGreaterThanOrEqual(b.ability.engine.t);
+    expect(late.muscles!.heart.t).toBeGreaterThanOrEqual(b.muscles!.heart.t);
+  });
   it('a zero from a camera that saw nothing changes nothing', () => {
     const b = start();
     expect(E.applyTest(b, 'calf-raise', 0, T0)).toBe(b);
