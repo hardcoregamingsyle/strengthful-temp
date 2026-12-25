@@ -11,6 +11,7 @@ import { setHaptics } from './ui/fx/haptics';
 import { setSound, setSoundPack, sfx, unlockAudio } from './ui/fx/sound';
 import { setVoice } from './ui/fx/voice';
 import { StageLayer, dress } from './ui/stage';
+import { followBars } from './native/bars';
 
 const Home = lazy(() => import('./ui/screens/Home'));
 const Onboarding = lazy(() => import('./ui/screens/Onboarding'));
@@ -41,6 +42,7 @@ export default function App() {
   const chests = useApp((s) => s.game.chests.length);
   const auth = useAuth((s) => s.status);
   const asked = useAuth((s) => s.asked);
+  useEffect(() => followBars(), []);
 
   useEffect(() => {
     const dare = dareFromLocation(location.hash || location.search);
