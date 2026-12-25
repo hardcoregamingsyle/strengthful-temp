@@ -78,7 +78,7 @@ export const HINTS: Partial<Record<AnimKey, Hint>> = {
   hang: BAR, scapPull: BAR, negativePullup: { ...BAR, yaw: 152 }, pullup: { ...BAR, yaw: 152 }, archerPullup: { ...BAR, yaw: 160 }, chinup: { ...BAR, hand: 'under' }, hangingLegRaise: { ...BAR, hw: 0.23, yaw: 62 },
   rowTable: { hand: 'fist', hw: 0.24, ew: 40, yaw: 64 }, rowBackpack: { hand: 'fist', hw: 0.13, ew: 18, aw: 0.13, yaw: 58 }, towelCurl: { hand: 'fist', hw: 0.2, ew: 0, yaw: 40 },
   squat: SQ, squatJump: SQ, sitToStand: SQ, wallSit: { ...SQ, hw: 0.14, aw: 0.13, kw: 8, turn: 6, yaw: 52 }, splitSquat: { hw: 0.2, yaw: 54 }, bulgarian: { hw: 0.2, yaw: 54 }, lunge: { hw: 0.2, yaw: 54 },
-  shrimp: { hw: 0.14, yaw: 56 }, pistol: { hw: 0.13, yaw: 52 }, cossack: { hw: 0.03, kw: 0, turn: 32, yaw: 14 }, hinge: { hand: 'fist', hw: 0.14, aw: 0.12, yaw: 60 }, hingeSingle: { hw: 0.2, yaw: 64 },
+  shrimp: { hw: 0.14, yaw: 116 }, pistol: { hw: 0.13, yaw: 52 }, cossack: { hw: 0.03, kw: 0, turn: 32, yaw: 14 }, hinge: { hand: 'fist', hw: 0.14, aw: 0.12, yaw: 60 }, hingeSingle: { hw: 0.2, yaw: 64 },
   bridge: { hand: 'floor', hw: 0.27, aw: 0.12, yaw: 66, pitch: 12 }, bridgeSingle: { hand: 'floor', hw: 0.27, aw: 0.1, yaw: 66, pitch: 12 },
   deadBug: { hw: 0.185, yaw: 64, pitch: 14 }, crunch: { hw: 0.05, ew: 75, yaw: 60, pitch: 12 }, hollow: { hw: 0.12, yaw: 66, pitch: 12 }, legRaise: { hand: 'floor', hw: 0.2, aw: 0.05, yaw: 66, pitch: 12 },
   lSit: { hand: 'floor', hw: 0.23, ew: 4, aw: 0.05, yaw: 54 }, dragonFlag: { hand: 'fist', hw: 0.12, aw: 0.05, yaw: 66 }, plank: { hand: 'floor', hw: 0.19, ew: 0, aw: 0.075, yaw: 62, pitch: 9 },
@@ -197,6 +197,19 @@ export function exercise(anim: AnimKey, phase: number): Moment {
   }
   /* grip the edge of the table: wrists outside, fingers over the top */
   if (anim === 'rowTable') for (const i of [0, 1] as const) arm[i] = { ...arm[i], w: [(i ? -1 : 1) * 0.24, 0.72, 0.235], d: norm([0, 1, -0.3]), n: [0, 0, -1], g: 1, c: 0.95 };
+  /* the free hand holds the back foot by the instep, that is what makes it a shrimp squat */
+  if (anim === 'shrimp') {
+    const i = leg[0].a[2] < leg[1].a[2] ? 0 : 1, s = i ? -1 : 1, f: V3 = norm([0, 0.94, -0.18]), u: V3 = norm(flat([0, -0.18, -1], f)), a: V3 = [s * 0.115, leg[i].a[1], leg[i].a[2]];
+    leg[i] = { ...leg[i], a, f, u, t: 0 };
+    arm[i] = { ...arm[i], w: add(a, add(mul(f, 0.135), mul(u, 0.045))), p: norm([s * 0.5, 0.1, -1]), d: norm(add([-s * 0.25, 0, 0], mul(f, -1))), n: mul(u, -1), g: 1, c: 0.6 };
+  }
+  /* locked elbows at the top: the whole body rises until the arms are straight */
+  if (anim === 'handstandPushup') {
+    const k = clamp(0.5 + 0.5 * Math.cos(phase * Math.PI * 2)) ** 2, buf = new Float32Array(NB * 8), full = LEN.upper + LEN.fore - 0.006;
+    let lo = 0, hi = 0.3;
+    for (let n = 0; n < 9; n++) { const up = (lo + hi) / 2, j = solveBones({ hip: [hip[0], hip[1] + up, hip[2]], q: [pel, spi, che, nec, hea], arm, leg, scap }, buf).joints; if (Math.hypot(...sub(j[5]!, arm[0].w)) > full) hi = up; else lo = up; }
+    hip = [hip[0], hip[1] + lo * k, hip[2]]; for (const i of [0, 1] as const) leg[i] = { ...leg[i], a: [leg[i].a[0], leg[i].a[1] + lo * k, leg[i].a[2]] };
+  }
   if (anim === 'pushupOneArm') {
     /* the free hand rests on the small of the back */
     const at = add(hip, rot(pel, [-0.05, 0.13, -0.115]));
