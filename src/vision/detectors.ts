@@ -59,7 +59,8 @@ function pushup(ex: Exercise): Spec {
     measure(b) {
       const { sh, wr, hip } = b.s;
       const end = knees ? b.s.kn : b.s.an;
-      const depth = (165 - elbow(b.s)) / 75;
+      // archer push-up: one arm stays straight, so read the arm that bends
+      const depth = (165 - (ex.id === 'pushup-archer' ? Math.min(elbow(b.l), elbow(b.r)) : elbow(b.s))) / 75;
       const faults = lineFaults(b, end);
       if (wall) {
         const ok = fromVertical(sh, b.s.an) < 42 && sh.y < hip.y && Math.abs(wr.y - sh.y) < 0.65 * b.T && Math.abs(wr.x - sh.x) > 0.3 * b.T;
@@ -100,7 +101,7 @@ function hangDrop(b: Body, mem: Record<string, number>) {
 }
 
 const pullup: Spec = {
-  need: ['sh', 'wr', 'hip'], short: 'Chin over the bar', minTravel: 0.3, lockout: 'Lock your arms out',
+  need: ['sh', 'wr', 'hip'], short: 'Chin over the bar', minTravel: 0.55, lockout: 'Lock your arms out',
   measure(b, mem) {
     const { sh, wr, hip } = b.s;
     const { share } = hangDrop(b, mem);
@@ -115,12 +116,20 @@ const pullup: Spec = {
 
 function hang(): Spec {
   return {
-    need: ['sh', 'el', 'wr'], short: 'Pull your shoulders down more', minTravel: 0.1,
+    need: ['sh', 'el', 'wr'], short: 'Pull your shoulders down more', minTravel: 0.07,
     measure(b, mem) {
       const { sh, wr, hip } = b.s;
       const { share } = hangDrop(b, mem);
       const ok = wr.y < b.nose.y - 0.1 * b.T && hip.y > sh.y;
-      return { ok, depth: share / 0.15, travel: hip.y / b.T, anchor: wr, faults: fault(elbow(b.l) < 140 && elbow(b.r) < 140, 'Keep your arms straight', ELBOWS) };
+      // a straight-arm scap pull barely moves the elbows: follow how far hips and head rise towards the hands
+      let depth = share / 0.15;
+      if (ok) {
+        const v = ((b.l.hip.y + b.r.hip.y) / 2 + b.nose.y - b.l.wr.y - b.r.wr.y) / b.T / 2;
+        mem.v = mem.v === undefined ? v : mem.v + (v - mem.v) * 0.5;
+        mem.v0 = mem.v0 === undefined ? mem.v : mem.v0 + (mem.v - mem.v0) * (mem.v > mem.v0 ? 0.03 : 0.002);
+        depth = (mem.v0 - mem.v) / 0.14;
+      }
+      return { ok, depth, travel: hip.y / b.T, anchor: wr, faults: fault(elbow(b.l) < 140 && elbow(b.r) < 140, 'Keep your arms straight', ELBOWS) };
     },
   };
 }
@@ -169,7 +178,8 @@ const lunge: Spec = {
     const hh = (low - b.s.hip.y) / b.L;
     return {
       ok: upright(b, 55) && hh > 0.3,
-      depth: (158 - Math.min(knee(b.l), knee(b.r))) / 62,
+      // both knees must bend: split, Bulgarian and shrimp squats never straighten the back leg
+      depth: (150 - Math.max(knee(b.l), knee(b.r))) / 55,
       travel: hh,
       faults: fault(fromVertical(b.s.sh, b.s.hip) > 30, 'Chest up', SHOULDERS),
     };
@@ -193,21 +203,29 @@ const hinge: Spec = {
 
 const bridge: Spec = {
   need: ['sh', 'hip', 'kn', 'an'], short: 'Lift your hips higher', minTravel: 0.18,
-  measure(b) {
+  measure(b, mem) {
     const { sh, hip, kn, an } = b.s;
     const ok = fromHorizontal(sh, hip) < 50 && Math.abs(sh.y - an.y) < 0.7 * b.T && kn.y < an.y - 0.25 * b.T && knee(b.s) < 140;
-    return { ok, depth: (hipAngle(b.s) - 125) / 45, travel: (sh.y - hip.y) / b.T, anchor: sh };
+    let open = hipAngle(b.s);
+    // past straight the angle folds back, so read it as more than 180
+    if (((hip.x - sh.x) * (kn.y - hip.y) - (hip.y - sh.y) * (kn.x - hip.x)) * (hip.x - sh.x) > 0) open = 360 - open;
+    // learn how open the hips are lying down: it depends on where the feet are
+    if (ok && fromHorizontal(sh, hip) < 10) { const v = clamp(open, 125, 150); mem.base = mem.base === undefined ? v : mem.base + (v - mem.base) * (v < mem.base ? 0.2 : 0.005); }
+    const base = mem.base ?? 125;
+    return { ok, depth: (open - base) / Math.max(35, 170 - base), travel: (sh.y - hip.y) / b.T, anchor: sh };
   },
 };
 
 const calf: Spec = {
   need: ['hip', 'an', 'toe'], short: 'Rise higher', minTravel: 0.1,
   measure(b, mem) {
-    const r = (b.l.toe.y - b.l.an.y + b.r.toe.y - b.r.an.y + b.l.toe.y - b.l.heel.y + b.r.toe.y - b.r.heel.y) / 4 / b.L;
+    const raw = (b.l.toe.y - b.l.an.y + b.r.toe.y - b.r.an.y + b.l.toe.y - b.l.heel.y + b.r.toe.y - b.r.heel.y) / 4 / b.L;
+    // heels move little, so smooth out camera shake before judging
+    const r = (mem.s = mem.s === undefined ? raw : mem.s + (raw - mem.s) * 0.5);
     mem.n = (mem.n ?? 0) + 1;
     mem.r0 ??= r;
-    mem.r0 += (r - mem.r0) * (mem.n < 12 ? 1 / mem.n : r < mem.r0 ? 0.08 : 0.002);
-    const depth = (r - mem.r0) / 0.085;
+    mem.r0 += (r - mem.r0) * (mem.n < 12 ? 1 / mem.n : r < mem.r0 ? 0.02 : 0.004);
+    const depth = (r - mem.r0 - 0.01) / 0.075;
     return { ok: standing(b) && knee(b.s) > 150, depth, travel: depth * 0.2 };
   },
 };

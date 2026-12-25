@@ -251,7 +251,7 @@ function build(): Record<AnimKey, Anim> {
 
   return {
     pushupWall: rep('side', lean(FLOOR_FOOT, 77, [0.86, 1.34]), lean(FLOOR_FOOT, 62, [0.86, 1.34]), ALL, [{ k: 'wall', x: 0.9 }]),
-    pushupIncline: rep('side', lean(0.1, 57, [0.99, 0.765]), lean(0.1, 41, [0.99, 0.765]), ALL, [{ k: 'table', x0: 0.93, x1: 1.6, h: 0.72 }]),
+    pushupIncline: rep('side', lean(0.1, 59, [0.99, 0.765]), lean(0.1, 41, [0.99, 0.765]), ALL, [{ k: 'table', x0: 0.93, x1: 1.6, h: 0.72 }]),
     pushupKnee: rep('side', knee(33), knee(11), HANDS),
     pushup: rep('side', std.top, std.bot, ALL),
     pushupDecline: (() => { const p = push(0.56, 0.6, 0.25); return rep('side', p.top, p.bot, ALL, [{ k: 'chair', x: -0.08, w: 0.42, h: 0.48, back: -1 }]); })(),
@@ -260,10 +260,10 @@ function build(): Record<AnimKey, Anim> {
     pushupOneArm: rep('side', onearm(std.top), onearm(std.bot), ['handL', 'footL', 'footR'], [], 4),
     pseudoPlanche: rep('side', planche.top, planche.bot, ALL),
     pike: rep('side', pikeS(0.12, [0.43, 0.85], -34, 1.0), pikeS(0.12, [0.5, 0.83], -60, 1.0), ALL),
-    pikeElevated: rep('side', pikeS(0.56, [0.68, 1.0], -74, 0.98), pikeS(0.56, [0.74, 0.86], -80, 0.98), ALL, [{ k: 'chair', x: -0.08, w: 0.42, h: 0.48, back: -1 }]),
+    pikeElevated: rep('side', pikeS(0.56, [0.66, 1.04], -74, 0.98), pikeS(0.56, [0.74, 0.86], -80, 0.98), ALL, [{ k: 'chair', x: -0.08, w: 0.42, h: 0.48, back: -1 }]),
     handstandPushup: rep('side', hs(0.6), hs(0.34), HANDS, [{ k: 'wall', x: 0.19 }], 4),
-    dipChair: rep('side', dipChairS(0.03, 1.03), dipChairS(0.1, 0.76), ALL, [{ k: 'chair', x: -0.42, w: 0.46, h: 0.47, back: -1 }]),
-    dip: rep('side', dipBar(1.56, 84), dipBar(1.27, 66), HANDS, [{ k: 'bar', y: 0.99, x0: -0.45, x1: 0.5 }]),
+    dipChair: rep('side', dipChairS(0.02, 1.07), dipChairS(0.1, 0.76), ALL, [{ k: 'chair', x: -0.42, w: 0.46, h: 0.47, back: -1 }]),
+    dip: rep('side', dipBar(1.6, 84), dipBar(1.27, 66), HANDS, [{ k: 'bar', y: 0.99, x0: -0.45, x1: 0.5 }]),
 
     hang: hold('front', hangSpec(0, 1.55, 0.27), hangSpec(0.03, 1.56, 0.27), HANDS, BAR),
     scapPull: rep('front', hangSpec(0, 1.54, 0.27, { n: 0 }), hangSpec(0, 1.65, 0.27), HANDS, BAR, 2.8),
@@ -271,9 +271,9 @@ function build(): Record<AnimKey, Anim> {
     pullup: rep('front', hangSpec(0, 1.55, 0.34), hangSpec(0, 2.07, 0.34), HANDS, BAR),
     chinup: rep('front', hangSpec(0, 1.55, 0.15), hangSpec(0, 2.06, 0.15), HANDS, BAR),
     archerPullup: alt('front', hangSpec(0, 1.63, 0.46), hangSpec(-0.2, 1.94, 0.46), hangSpec(0.2, 1.94, 0.46), HANDS, BAR, 4.8),
-    rowTable: rep('side', row(0.27), row(0.55), ALL, [{ k: 'table', x0: -0.45, x1: 0.2, h: 0.76 }]),
+    rowTable: rep('side', row(0.2), row(0.55), ALL, [{ k: 'table', x0: -0.45, x1: 0.2, h: 0.76 }]),
     rowBackpack: rep('side',
-      sym(-0.16, 0.82, 28, at(0.33, 0.51), at(0, FLOOR_FOOT), { n: 14 }),
+      sym(-0.16, 0.82, 28, at(0.34, 0.46), at(0, FLOOR_FOOT), { n: 14 }),
       sym(-0.16, 0.82, 28, at(0.08, 0.87), at(0, FLOOR_FOOT), { n: 14 }), FEET, [{ k: 'backpack', on: 'hands' }], 2.8),
     towelCurl: rep('side', w(stand(0, fk(-94, -72)), {}), w(stand(0, fk(-100, 52)), {}), FEET, [{ k: 'towel', from: 'foot' }], 3),
 
@@ -325,7 +325,7 @@ function build(): Record<AnimKey, Anim> {
         const hip = add([0, 0.12], a, 0.5);
         return sym(hip[0], hip[1], a + 180, fk(152, 205), fk(a), { n: -a * 0.75, fL: a + 30, fR: a + 30 });
       };
-      return rep('side', flag(58), flag(13), [], [{ k: 'post', x: -0.5, y: 0.09 }], 4.4);
+      return rep('side', flag(68), flag(13), [], [{ k: 'post', x: -0.5, y: 0.09 }], 4.4);
     })(),
     shoulderTap: alt('side', tapBase, w(tapBase, { aL: tap }), w(tapBase, { aR: tap }), FEET, [], 3.6),
 

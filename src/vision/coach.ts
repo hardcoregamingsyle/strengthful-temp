@@ -9,12 +9,19 @@ const PART_KEYS = Object.keys(SIDE_IDX.l) as (keyof Side)[];
 interface Rep {
   start: number; peak: number; low: number; lowAt: number; min: number; max: number;
   drift: number; anchor: P | null; frames: number; faults: Map<string, number>;
+  /** sit-to-stand: the rep that starts from the chair */
+  seated?: boolean;
+  /** when the body first got back near the start */
+  backAt?: number;
 }
 
 export function createCoach(ex: Exercise): FormCoach {
   const spec = specFor(ex);
   const front = ex.camera?.view === 'front';
   const hold = ex.mode === 'hold';
+  const det = ex.camera?.detector ?? 'squat';
+  // push, pull and bridge moves must come nearly all the way back, or pumping at one end would count
+  const home = ['pushup', 'pike', 'dip', 'row', 'pullup', 'bridge'].includes(det) ? 0.3 : 0.45;
   const filter = new PoseFilter();
   const listeners: ((r: RepEvent) => void)[] = [];
 
@@ -39,9 +46,11 @@ export function createCoach(ex: Exercise): FormCoach {
 
   function finish(t: number, r: Rep) {
     const dur = t - r.start;
-    if (r.peak < 0.45 || dur < (spec.minRepMs ?? 450)) return;
-    if (spec.minTravel !== undefined && r.max - r.min < spec.minTravel) return;
-    if (r.drift > 0.55) return;
+    if (dur < (spec.minRepMs ?? 450)) return;
+    // an honest try that fell short gets told why
+    if (r.peak < 0.45 || (spec.minTravel !== undefined && r.max - r.min < spec.minTravel)) { if (r.peak >= 0.35) say(t, spec.short, 'fix'); return; }
+    // a dip keeps the hands still; standing curls do not
+    if (r.drift > (det === 'dip' ? 0.2 : 0.55)) return;
     const rom = clamp(r.peak);
     const align = [...r.faults].filter(([, n]) => n / r.frames > 0.25).map(([m]) => m);
     const locked = !spec.lockout || r.low <= 0.14;
@@ -51,7 +60,7 @@ export function createCoach(ex: Exercise): FormCoach {
     faults.push(...align.filter((m) => !faults.includes(m)));
     if (!locked) faults.push(spec.lockout!);
     if (fast) faults.push('Slow down');
-    const quality = Math.round(45 * rom + (align.length ? 0 : 35) + (fast ? 0 : 10) + (locked ? 10 : 0));
+    const quality = Math.round(45 * rom + (align.length || (det === 'pullup' && rom < 0.9) ? 0 : 35) + (fast ? 0 : 10) + (locked ? 10 : 0));
     const ev: RepEvent = { index: ++reps, quality, clean: quality >= 70 && rom >= 0.85, rom, durationMs: dur, faults };
     if (ev.clean) clean++;
     events.push(ev);
@@ -68,14 +77,21 @@ export function createCoach(ex: Exercise): FormCoach {
     const vis = (k: 'l' | 'r', p: keyof Side) => lm[SIDE_IDX[k][p]].v;
     const score = (k: 'l' | 'r') => spec.need.reduce((s, p) => s + vis(k, p), 0);
     const other = side === 'l' ? 'r' : 'l';
-    if (score(other) > score(side) + 0.6) side = other;
-    const missing = spec.need.filter((p) => (front ? Math.min(vis('l', p), vis('r', p)) : vis(side, p)) < 0.4);
+    if (ex.id === 'pushup-onearm') {
+      // the working arm is the one whose hand is lower, not the one seen best
+      const y = (k: 'l' | 'r', p: keyof Side) => pts[SIDE_IDX[k][p]].y;
+      if (y(other, 'wr') > y(side, 'wr') + 0.2 * dist(pts[SIDE_IDX[side].sh], pts[SIDE_IDX[side].hip])) side = other;
+    } else if (score(other) > score(side) + 0.6) side = other;
+    // one-arm chin-up: only the hand on the bar matters
+    const grip: 'l' | 'r' | null = ex.id === 'chinup-onearm' ? (pts[SIDE_IDX.l.wr].y <= pts[SIDE_IDX.r.wr].y ? 'l' : 'r') : null;
+    const missing = spec.need.filter((p) => (grip && (p === 'wr' || p === 'el') ? vis(grip, p) : front ? Math.min(vis('l', p), vis('r', p)) : vis(side, p)) < 0.4);
     if (missing.length) {
       const feet = missing.some((p) => p === 'an' || p === 'toe');
       return { b: null, why: feet ? 'Step back so I can see your feet' : 'Step back so I can see all of you' };
     }
     const l = pick('l'), r = pick('r');
     const s = front ? (Object.fromEntries(PART_KEYS.map((p) => [p, mid(l[p], r[p])])) as unknown as Side) : side === 'l' ? l : r;
+    if (grip) { const g = grip === 'l' ? l : r; s.wr = { x: s.wr.x, y: g.wr.y }; s.el = g.el; }
     const T = dist(s.sh, s.hip), L = dist(s.hip, s.kn) + dist(s.kn, s.an), A = dist(s.sh, s.el) + dist(s.el, s.wr);
     const track = (old: number, v: number) => (!old ? v : v > old ? old + (v - old) * 0.15 : old + (v - old) * 0.002);
     lengths = { T: track(lengths.T, T), L: track(lengths.L, L), A: track(lengths.A, A) };
@@ -120,9 +136,11 @@ export function createCoach(ex: Exercise): FormCoach {
     paint(t, rep ? (m.faults ?? []) : []);
     if (!rep) {
       // sit to stand starts seated: the first stand up counts
-      if (!armed && ex.id === 'sit-to-stand' && d > 0.8) {
+      // negative pull-ups start at the top the same way
+      if (!armed && (ex.id === 'sit-to-stand' || ex.id === 'negative-pullup') && d > 0.8) {
         armed = true;
-        rep = { start: t, peak: 1, low: 1, lowAt: 0, min: travel, max: travel, drift: 0, anchor: null, frames: 1, faults: new Map() };
+        rep = { start: t, peak: 1, low: 1, lowAt: 0, min: travel, max: travel, drift: 0, anchor: null, frames: 1, faults: new Map(), seated: ex.id === 'sit-to-stand' };
+        if (rep.seated) phase = 'ready';
         return;
       }
       if (d < 0.3) armed = true;
@@ -143,11 +161,17 @@ export function createCoach(ex: Exercise): FormCoach {
     if (m.anchor && rep.anchor) rep.drift = Math.max(rep.drift, dist(m.anchor, rep.anchor) / (lengths.T || 1));
     for (const f of m.faults ?? []) rep.faults.set(f.msg, (rep.faults.get(f.msg) ?? 0) + 1);
     const returning = d < rep.peak - 0.15;
-    phase = returning ? 'rising' : d > 0.8 ? 'bottom' : 'lowering';
-    if (!returning) { rep.low = 1; rep.lowAt = 0; return; }
+    phase = returning ? 'rising' : d > 0.8 ? (rep.seated ? 'ready' : 'bottom') : 'lowering';
+    if (!returning) {
+      // turned back down after stopping short of the start
+      if (rep.low >= home && rep.low < 0.45 && d > rep.low + 0.18) say(t, spec.lockout ?? spec.short, 'fix');
+      rep.low = 1; rep.lowAt = 0; rep.backAt = 0; return;
+    }
+    if (d < home && !rep.backAt) rep.backAt = t;
     if (d < rep.low) rep.low = d;
     if (d < 0.2 && !rep.lowAt) rep.lowAt = t;
-    const back = (rep.low < 0.2 && (d < 0.07 || d > rep.low + 0.1 || t - rep.lowAt > 350)) || (rep.low < 0.45 && d > rep.low + 0.18);
+    const back = (rep.low < 0.2 && (d < 0.07 || d > rep.low + 0.1 || t - rep.lowAt > 350)) || (rep.low < home && d > rep.low + 0.18)
+      || (home < 0.45 && rep.low < home && !!rep.backAt && t - rep.backAt > 1000);
     if (back) {
       const r = rep;
       rep = null; topT = t; topTravel = travel; topAnchor = m.anchor ?? null; phase = 'ready';

@@ -10,7 +10,7 @@ import { poseAt } from '../src/ui/figure/anims';
 import { parts, viewBoxOf } from '../src/ui/figure/draw';
 
 const [base, out, id = 'pushup', repsArg = '5', secArg = '2.6'] = process.argv.slice(2);
-const e = EX[id], reps = +repsArg, sec = +secArg, FPS = 20;
+const e = EX[id], reps = +repsArg, sec = +secArg, FPS = 30; // Chrome plays an .mjpeg camera file at 30 frames a second, so anything else changes the speed of the reps
 mkdirSync(out, { recursive: true });
 const css: Record<string, string> = { '--fig-skin': '#c68d66', '--fig-skin-far': '#a87450', '--fig-kit': '#c9373d', '--fig-kit-far': '#a52b31', '--fig-short': '#2c3340', '--fig-shoe': '#e9e7e0', '--fig-prop': '#7b7f86', '--fig-hair': '#2a1c14' };
 const box = viewBoxOf(e.anim);
@@ -21,7 +21,7 @@ const svg = (ph: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="640"
 ${parts(e.anim, poseAt(e.anim, ph)).map((p) => `<path d="${p.d}" style="fill:${p.fill};stroke:${p.stroke ?? 'none'}" stroke-width="${p.sw ?? 0.007}" opacity="${p.opacity ?? 1}"/>`).join('')}</svg>`;
 
 const args = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', ...(process.env.CI ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : ['--use-angle=d3d11'])];
-const LEAD = +(process.env.LEAD ?? 30); // seconds of standing still while the model loads (slow on test machines)
+const LEAD = +(process.env.LEAD ?? 22); // seconds of standing still while the model loads and counts 3-2-1 (about 12 s on a test machine)
 const b0 = await chromium.launch({ channel: 'chrome' });
 const p0 = await b0.newPage({ viewport: { width: 640, height: 480 } });
 await p0.setContent(`<style>:root{${Object.entries(css).map(([k, v]) => `${k}:${v}`).join(';')}}body{margin:0}</style><div id=a></div>`);

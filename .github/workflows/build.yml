@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        move: [pushup, squat]
+        move: [pushup, squat, split-squat, dip]
     env:
       VITE_TEST: '1'
       VITE_FIREBASE_CONFIG: ''
