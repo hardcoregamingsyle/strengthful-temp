@@ -20,7 +20,7 @@ export function useTest({ exercise, value, start, unit, onSave }: {
   const body = typing ? (
     <div className="stack">
       {counted && <p className="h3" role="status">Counted. Fix the number if it is off.</p>}
-      <Stepper label={exercise.name} value={n} onChange={setN} max={600} step={unit === 'seconds' ? 5 : 1} unit={unit} />
+      <div className="ob-dial"><Stepper label={exercise.name} value={n} onChange={setN} max={600} step={unit === 'seconds' ? 5 : 1} unit={n === 1 ? unit.slice(0, -1) : unit} /></div>
     </div>
   ) : null;
 
@@ -38,5 +38,5 @@ export function useTest({ exercise, value, start, unit, onSave }: {
       </div>
     </>
   );
-  return { overlay, body, footer };
+  return { overlay, body, footer, big: typing ? n : undefined };
 }

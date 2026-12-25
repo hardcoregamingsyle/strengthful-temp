@@ -14,6 +14,7 @@ import { burst } from '../fx/particles';
 import { useApp } from '../../store/store';
 import { shortDate } from './body/common';
 import { ExerciseSheet } from './body/ExerciseSheet';
+import { FIT, useGap, within } from './move/gap';
 
 /** Ear, shoulder and hip of the side the camera sees best, over a straight plumb line. */
 function draw(c: HTMLCanvasElement, f: PoseFrame, mirror: boolean) {
@@ -81,11 +82,12 @@ export default function Posture() {
 
   const last = scans.at(-1), prev = scans.at(-2);
 
-  useShot(on ? { pose: 'stand', hidden: true } : { pose: 'stand', yaw: 84, spin: true, rect: [0.03, 0.09, 0.97, 0.60] });
+  const gap = useGap('.po-fit', { top: 0.09, h: 0.45 });
+  useShot(on ? { pose: 'stand', hidden: true } : { pose: 'stand', yaw: 84, spin: true, rect: within(gap, 0.04, 0.975) });
 
   if (on) return (
     <Screen full title="Posture check" back={() => setOn(false)}>
-      <style>{`.po-view{position:relative;margin:0 calc(var(--pad)*-1);aspect-ratio:3/4;max-height:66dvh;overflow:hidden;background:#0c0a09;color:#fff}
+      <style>{`.po-view{position:relative;margin:0 calc(var(--pad)*-1);aspect-ratio:3/4;max-height:calc(100dvh - 296px);overflow:hidden;background:#0c0a09;color:#fff}
       .po-view video,.po-view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}`}</style>
 
           <div className="po-view">
@@ -119,9 +121,12 @@ export default function Posture() {
     </Screen>
   );
   return (
-    <>
-      <Hero title="Posture" back={() => go({ name: 'body' })} h={86}>
-        {last && <Behind><Mega top={0.115} h={0.40}>{last.score}</Mega></Behind>}
+    <div className="fit po-fit" style={{ '--fit': '88dvh' } as React.CSSProperties}>
+      <style>{FIT}</style>
+      <Hero title="Posture" back={() => go({ name: 'body' })} h={88}>
+        <Behind>{last ? <Mega top={gap.top + 0.01} h={gap.h * 0.86} fill={0.86}>{last.score}</Mega>
+          /* a plumb line: ear, shoulder, hip and ankle should all hang on it */
+          : <i style={{ left: 'calc(50% - 2px)', width: 4, top: `${gap.top * 100}%`, height: `${gap.h * 100}%`, background: 'var(--big)' }} />}</Behind>
         <section className="stack">
           <h2 className="cast h1">{!last ? 'How do you really stand?' : last.headForward <= 8 ? 'Your head sits nicely over your shoulders' : `Your head sits ${Math.round(last.headForward)} degrees forward`}</h2>
           <p>{last ? (!prev ? 'Your first scan. This is your mark.' : last.score > prev.score ? `Up ${last.score - prev.score} since ${shortDate(prev.t)}.` : last.score < prev.score ? `${prev.score - last.score} lower than ${shortDate(prev.t)}. Scans wobble, so watch the trend.` : `Same score as ${shortDate(prev.t)}.`)
@@ -134,7 +139,7 @@ export default function Posture() {
         <p className="small dim">A rough estimate from your phone camera. Good for watching your own trend. It is not a medical measurement. Pictures stay on your phone.</p>
       </div>
       <ExerciseSheet id={exercise} onClose={() => setExercise(null)} />
-    </>
+    </div>
   );
 }
 

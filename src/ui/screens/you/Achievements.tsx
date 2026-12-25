@@ -30,7 +30,7 @@ export default function Achievements() {
     <section>
       <h2 className="cast h2">{open.length ? `${earned.length} of ${list.length} goals reached` : 'Every goal reached'}</h2>
       <ul className="lines">{(all ? [...open, ...earned] : open.slice(0, 3)).map((a) => <Row key={a.id} a={a} />)}</ul>
-      <Btn kind="soft" block style={{ marginTop: 10 }} aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : 'See all of them'}</Btn>
+      <Btn kind="soft" block style={{ marginTop: 10 }} aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : `See all ${list.length}`}</Btn>
     </section>
   );
 }

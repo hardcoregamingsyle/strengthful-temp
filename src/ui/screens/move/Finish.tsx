@@ -3,6 +3,7 @@ import { Behind, Mega, Pad, useShot } from '../../stage';
 import { burst } from '../../fx/particles';
 import { useApp } from '../../../store/store';
 import { reset, type Outing } from './session';
+import { useGap, within } from './gap';
 
 const DID = { walk: 'Walk done', run: 'Run done', cycle: 'Ride done', hike: 'Hike done' };
 
@@ -20,11 +21,12 @@ export function Finish({ o }: { o: Outing }) {
   const saveMove = useApp((s) => s.saveMove), calm = useApp((s) => s.settings.calm);
   const { log, gait, sample } = o, nothing = sample === 'car' || sample === 'bus' || sample === 'shake';
   const bank = () => { if (!log) return; if (!calm) burst('chalk', innerWidth / 2, innerHeight - 90, 1.4); reset(); saveMove(log); };
-  useShot({ pose: log ? 'cheer' : 'rest', yaw: log ? 0 : 48, spin: true, rect: [0.03, 0.08, 0.97, 0.56] });
+  const gap = useGap('.mv-over', { top: 0.05, h: 0.5 });
+  useShot({ pose: log ? 'cheer' : 'rest', yaw: log ? 0 : 48, spin: true, rect: within(gap, 0.02, 0.985) });
   return (
     <>
-      <div className="poster full" style={{ height: '100dvh' }}>
-        {log && <Behind><Mega top={0.09} h={0.40}>{fmtTime(log.activeSec)}</Mega></Behind>}
+      <div className="poster full">
+        {log && <Behind><Mega top={gap.top + gap.h * 0.1} h={gap.h * 0.72} fill={0.9}>{fmtTime(log.activeSec)}</Mega></Behind>}
         {sample && <p className="small" style={{ fontWeight: 700 }}>Sample data. Nothing here is saved.</p>}
         <Pad />
         <section className="stack">

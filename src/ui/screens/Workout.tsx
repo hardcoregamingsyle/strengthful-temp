@@ -14,6 +14,7 @@ import TapCounter from './workout/TapCounter';
 import Rest from './workout/Rest';
 import { repFeel, resetTracker, tracker, type SetResult } from './workout/feel';
 import { WK_CSS } from './workout/style';
+import { useRoom } from './workout/room';
 
 type Mode = 'brief' | 'doing' | 'switch' | 'rate' | 'rest';
 type Count = 'camera' | 'tap';
@@ -36,7 +37,9 @@ export default function Workout() {
   const step = active?.plan.steps[active.index];
   const finished = !!active && !step;
   const move = step && byId(step.exerciseId);
-  useShot(!move || mode === 'doing' || mode === 'rest' ? null : mode === 'rate' ? { pose: 'proud', rect: [0.05, 0.09, 0.95, 0.56], spin: true } : { pose: move.anim, muscles: move.muscles, spin: true, rect: [0.03, 0.10, 0.97, mode === 'switch' ? 0.70 : 0.555] });
+  const [foot, y] = useRoom<HTMLElement>(mode, step?.id, count, sheet);
+  const big = { fill: 0.9, style: { textIndent: '-.035em' }, top: 0.115, h: Math.max(0.2, Math.min(0.46, (y - 0.115) * 0.80)) };
+  useShot(!move || mode === 'doing' || mode === 'rest' ? null : mode === 'rate' ? { pose: 'proud', rect: [0.05, 0.10, 0.95, y - 0.02], spin: true } : { pose: move.anim, muscles: move.muscles, spin: true, rect: [0.03, 0.105, 0.97, y - 0.02] });
 
   useEffect(() => { if (finished) useApp.getState().endSession(); }, [finished]);
   useEffect(() => {
@@ -141,9 +144,9 @@ export default function Workout() {
         <Rest seconds={rest.sec} next={step} banked={rest.xp} calm={calm} onDone={() => setMode('brief')} />
       ) : mode === 'rate' && result ? (
         <>
-          <Behind><Mega top={0.12} h={0.36}>{result.done}</Mega></Behind>
+          <Behind><Mega {...big}>{result.done}</Mega></Behind>
           <Pad />
-          <section className="stack">
+          <section ref={foot} className="stack" style={{ gap: 11 }}>
             <p className="h3">{result.done} {unit} of {ex.name}{result.form !== null ? `, form ${result.form}` : ''}</p>
             <h1 className="cast h1">How did that feel?</h1>
             {([[1, 'Easy, had lots left'], [2, 'Just right'], [3, 'Nearly failed']] as const).map(([v, t]) => (
@@ -153,19 +156,19 @@ export default function Workout() {
         </>
       ) : mode === 'switch' ? (
         <>
-          <Behind><Mega top={0.12} h={0.36}>{first?.done ?? 0}</Mega></Behind>
+          <Behind><Mega {...big}>{first?.done ?? 0}</Mega></Behind>
           <Pad />
-          <section className="stack">
-            <h1 className="cast h1">Switch sides</h1>
+          <section ref={foot} className="stack">
+            <h1 className="cast h1 pop" style={{ transformOrigin: '0 100%' }}>Switch sides</h1>
             <p>{first?.done} {unit} on the first side. Match it on the other.</p>
             <Btn size="lg" block onClick={start}>Start second side</Btn>
           </section>
         </>
       ) : (
         <>
-          <Behind><Mega top={0.115} h={0.37}>{step.target}</Mega></Behind>
+          <Behind><Mega {...big}>{step.target}</Mega></Behind>
           <Pad />
-          <section className="stack" style={{ gap: 14 }}>
+          <section ref={foot} className="stack" style={{ gap: 14 }}>
             <div className="slidein" key={step.id}>
               <p className="h3">{step.target} {unit}{ex.unilateral ? ' each side' : ''}, {setLabel.toLowerCase()}</p>
               <h1 className="cast wk-name">{ex.name}</h1>

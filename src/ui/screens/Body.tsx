@@ -43,7 +43,7 @@ export default function Body() {
   }, [sessions]);
   const tired = fatigue ? MUSCLES.filter((m) => fatigue[m] > 25).sort((a, b) => fatigue[b] - fatigue[a]) : [];
   useShot({
-    pose: muscle ? 'stand' : mode === 'strength' ? 'flex' : 'stand', spin: true, yaw: muscle ? LOOK[muscle] : mode === 'fatigue' && tired[0] ? LOOK[tired[0]] : 14, rect: [0.03, 0.09, 0.97, 0.585],
+    pose: muscle ? 'stand' : mode === 'strength' ? 'flex' : 'stand', spin: true, yaw: muscle ? LOOK[muscle] : mode === 'fatigue' && tired[0] ? LOOK[tired[0]] : 14, rect: [0.03, 0.09, 0.97, 1 - 328 / Math.max(560, innerHeight)],
     muscles: muscle ? { [muscle]: 1 } : mode === 'fatigue' && fatigue ? Object.fromEntries(tired.map((m) => [m, Math.min(1, 0.35 + fatigue[m] / 90)])) : undefined,
   });
 
@@ -58,11 +58,11 @@ export default function Body() {
   return (
     <>
       <Hero title="Your body" h={92} right={<button type="button" className="cast" style={{ fontSize: 30, minHeight: 48 }} onClick={() => go({ name: 'you' })}>{TIERS.find((t) => t.tier === tierOf(score))!.label}</button>}>
-        <Behind><Mega top={0.105} h={0.40}>{muscle ? Math.round(100 - fatigue[muscle]) : mode === 'strength' ? Math.round(score) : fresh}</Mega></Behind>
+        <Behind><Mega top={0.105} h={0.36}>{muscle ? Math.round(100 - fatigue[muscle]) : mode === 'strength' ? Math.round(score) : fresh}</Mega></Behind>
         <section className="stack" style={{ gap: 16, paddingBottom: 'calc(var(--nav) - 8dvh)' }}>
-          <div style={{ minHeight: 82 }} key={muscle ?? mode} className="slidein">
-            <h2 className="cast h1">{muscle ? `${MUSCLE_LABEL[muscle]}` : mode === 'strength' ? (gain >= 0.5 ? `${gain.toFixed(1)} stronger than day one` : 'This is your start') : tired[0] ? `${MUSCLE_LABEL[tired[0]]} still healing` : 'Everything is fresh'}</h2>
-            <p className="row between" style={{ marginTop: 6 }}>{muscle ? <>{Math.round(100 - fatigue[muscle])}% fresh<Btn kind="bare" style={{ marginRight: -14, minHeight: 30, fontWeight: 760 }} onClick={() => setOpen(true)}>What trains it</Btn></> : mode === 'strength' ? 'Strength, out of 100. Turn the statue with a finger.' : 'Percent recovered. Painted muscles need more rest.'}</p>
+          <div style={{ minHeight: 76 }} key={muscle ?? mode} className="slidein">
+            <h2 className="cast h1">{muscle ? `${MUSCLE_LABEL[muscle]}` : mode === 'strength' ? (gain >= 0.5 ? `+${gain.toFixed(1)} since day one` : 'This is your start') : tired[0] ? `${MUSCLE_LABEL[tired[0]]} is still healing` : 'Everything is fresh'}</h2>
+            <p className="row between" style={{ marginTop: 6 }}>{muscle ? <>{Math.round(100 - fatigue[muscle])}% fresh<Btn kind="bare" style={{ marginRight: -14, minHeight: 30, fontWeight: 760 }} onClick={() => setOpen(true)}>What trains it</Btn></> : mode === 'strength' ? 'Out of 100. Drag the statue to turn it.' : 'Percent fresh. Painted muscles need rest.'}</p>
           </div>
           <div className="row-x" role="group" aria-label="Muscles">{MUSCLES.map((m) => <Chip key={m} on={muscle === m} onClick={() => pick(m)}>{MUSCLE_LABEL[m]}</Chip>)}</div>
           <Segmented label="What the statue shows" value={mode} onChange={(m) => { setMode(m); setMuscle(null); }} options={[{ value: 'strength', label: 'Strength' }, { value: 'fatigue', label: 'Recovery' }]} />

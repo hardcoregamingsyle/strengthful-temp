@@ -5,10 +5,11 @@ import type { MotionLabel } from '../../../types';
 import { pause, resume, stop, type Outing } from './session';
 import { Scope } from './Scope';
 import { HoldStop } from './HoldStop';
+import { useGap, within } from './gap';
 
 const NAME: Record<MotionLabel, string> = {
   walk: 'Walking', run: 'Running', cycle: 'Cycling', hike: 'Hiking', still: 'Standing still',
-  vehicle: 'Nice try, that is a car', shake: 'Nice try, that is shaking', unsure: 'Listening for your rhythm',
+  vehicle: 'Nice try. That is a car', shake: 'Nice try. That is shaking', unsure: 'Finding your rhythm',
 };
 
 export function Live({ o }: { o: Outing }) {
@@ -16,7 +17,8 @@ export function Live({ o }: { o: Outing }) {
   const l = o.live, label: MotionLabel = l?.label ?? 'unsure';
   const rejected = !o.paused && (label === 'vehicle' || label === 'shake'), counting = !o.paused && (label === 'walk' || label === 'run' || label === 'cycle' || label === 'hike');
   const time = fmtTime(l?.activeSec ?? 0), cadence = counting ? Math.round(l?.cadence ?? 0) : 0, run = label === 'run' || label === 'cycle';
-  useShot({ pose: rejected ? 'rest' : counting ? (run ? 'run' : 'walk') : 'stand', yaw: rejected ? 48 : 58, pitch: 3, speed: cadence ? Math.max(0.6, Math.min(1.5, cadence / (run ? 165 : 110))) : 1, rect: [0.03, 0.08, 0.97, 0.50], spin: true, hidden: dim });
+  const gap = useGap('.mv-over', { top: 0.07, h: 0.42 });
+  useShot({ pose: rejected ? 'rest' : counting ? (run ? 'run' : 'walk') : 'stand', yaw: rejected ? 48 : 58, pitch: 3, speed: cadence ? Math.max(0.6, Math.min(1.5, cadence / (run ? 165 : 110))) : 1, rect: within(gap, 0, 0.99), spin: true, hidden: dim });
 
   if (dim) return (
     <button type="button" className="mv-dim" onClick={() => setDim(false)} aria-label={`Moving time ${time}. Tap to wake`} autoFocus>
@@ -25,12 +27,12 @@ export function Live({ o }: { o: Outing }) {
   );
   return (
     <div className="poster full">
-      <Behind><Mega top={0.07} h={0.40} style={{ opacity: counting ? 1 : 0.4 }}>{time}</Mega></Behind>
-      <header className="row between small" style={{ minHeight: 30, fontWeight: 700 }}><span>{o.sample ? 'Sample data, played fast' : 'Moving time'}</span><span>{counting ? '' : 'clock stopped'}</span></header>
+      <Behind><Mega top={gap.top + 0.008} h={gap.h * 0.86} fill={0.9} style={{ opacity: counting ? 1 : 0.32, transition: 'opacity .4s' }}>{time}</Mega></Behind>
+      <header className="row between small" style={{ minHeight: 30, fontWeight: 700 }}><span>{o.sample ? 'Sample data, played fast' : 'Moving time'}</span>{!counting && <span className={`mv-flag ${rejected ? 'bad' : ''}`}>{o.paused ? 'Paused' : 'Clock stopped'}</span>}</header>
       <Pad />
       <div aria-live="polite">
         <h1 className="cast h1">{o.paused ? 'Paused' : NAME[label]}</h1>
-        <p style={{ minHeight: '2.9em', marginTop: 6 }}>{o.paused ? 'Take your time. Carry on when you are ready.' : l?.why ?? 'Give it a few steps.'}</p>
+        <p style={{ minHeight: '1.45em', marginTop: 6 }}>{o.paused ? 'Take your time. Carry on when you are ready.' : l?.why ?? 'Give it a few steps.'}</p>
       </div>
       <Scope o={o} color={rejected ? 'var(--pop)' : 'var(--ink)'} />
       <dl className="mv-stats">

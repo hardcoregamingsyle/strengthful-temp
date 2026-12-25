@@ -4,9 +4,11 @@ import { useApp, type RewardReel } from '../../store/store';
 import { Btn, plural } from '../components/kit';
 import { sfx } from '../fx/sound';
 import { buzz } from '../fx/haptics';
-import { Big, DareResult, Hook, Streak, Work, amount, exName, moments, pick } from './rewards/Beats';
+import { Big, DareResult, Hook, REWARD_CSS, Streak, Work, amount, exName, moments, pick } from './rewards/Beats';
 import { Chest } from './rewards/Chest';
 
+/** How long a beat stays before the next one, like a story. A tap is always faster. */
+const STAY = 7000;
 type Beat = { key: string; node: ReactNode; wait?: boolean };
 
 export default function Rewards() {
@@ -24,13 +26,14 @@ function Reel({ reel }: { reel: RewardReel }) {
   const [hasChest] = useState(() => useApp.getState().game.chests.length > 0);
   const [i, setI] = useState(0);
 
+  const step = () => { setI((n) => n + 1); sfx('whoosh'); buzz('light'); };
   const beats = useMemo<Beat[]>(() => {
     const list: Beat[] = [];
     if (reel.dare) list.push({ key: 'dare', node: <DareResult dare={reel.dare} reel={reel} /> });
     list.push({ key: 'work', node: <Work reel={reel} /> });
     if (profile) list.push({ key: 'streak', node: <Streak reel={reel} /> });
     moments(reel).forEach((m, n) => list.push({ key: `big${n}`, node: <Big m={m} /> }));
-    if (hasChest) list.push({ key: 'chest', node: <Chest />, wait: true });
+    if (hasChest) list.push({ key: 'chest', node: <Chest onDone={step} doneLabel="Keep going" />, wait: true });
     list.push({ key: 'hook', node: <Hook />, wait: true });
     return list;
   }, [reel, hasChest]);
@@ -41,7 +44,7 @@ function Reel({ reel }: { reel: RewardReel }) {
 
   useEffect(() => {
     if (calm || beat.wait || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const t = setTimeout(next, 4200);
+    const t = setTimeout(next, STAY);
     return () => clearTimeout(t);
   }, [i, calm, beat.wait, next]);
 
@@ -65,17 +68,16 @@ function Reel({ reel }: { reel: RewardReel }) {
 
   return (
     <main className="poster full" onClick={(e) => { if (!last && beat.key !== 'chest' && !(e.target as HTMLElement).closest('button, a')) next(); }}>
+      <style>{REWARD_CSS}</style>
       <header className="row" style={{ minHeight: 48 }}>
         <div className="grow" style={{ display: 'flex', gap: 5 }} aria-label={`Step ${i + 1} of ${beats.length}`} role="img">
-          {beats.map((b, n) => <i key={b.key} style={{ flex: 1, height: 5, borderRadius: 5, background: 'var(--ink)', opacity: n <= i ? 1 : 0.22 }} />)}
+          {beats.map((b, n) => <span key={b.key} className="rw-bar">{n <= i && <i className={n === i && !b.wait ? 'run' : ''} style={n === i ? { animationDuration: `${STAY}ms` } : undefined} />}</span>)}
         </div>
         <Btn kind="bare" style={{ marginRight: -14 }} onClick={() => (last ? done() : setI(beats.length - 1))}>Skip</Btn>
       </header>
       <section key={beat.key} className="stack grow" style={{ minHeight: 0, gap: 0 }}>{beat.node}</section>
-      <div style={{ paddingTop: 20 }}>
-        {last ? actions : beat.key === 'chest'
-          ? <Btn kind="bare" block onClick={next}>Keep going</Btn>
-          : <Btn size="lg" block silent onClick={next}>Next</Btn>}
+      <div style={{ paddingTop: beat.key === 'chest' ? 0 : 20 }}>
+        {last ? actions : beat.key !== 'chest' && <Btn size="lg" block silent onClick={next}>Next</Btn>}
       </div>
     </main>
   );

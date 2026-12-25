@@ -40,7 +40,6 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
   const [mirror, setMirror] = useState(true);
   /** Landscape feed on a tall screen: show all of it, so people can see their whole body. */
   const [wide, setWide] = useState<number | null>(null);
-  useShot({ pose: 'stand', hidden: true });
   const [demo, setDemo] = useState(false);
   const [st, setSt] = useState<CoachState>(IDLE);
   const [count, setCount] = useState<number | null>(null);
@@ -158,18 +157,22 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
   const hit = !!target && live && value >= target;
   const blocked = !demo && (status === 'denied' || status === 'nocamera' || status === 'failed');
   const loading = !demo && (status === 'loading' || status === 'model');
+  /* until there is a picture, the statue shows the move in the studio */
+  const studio = loading || blocked;
+  useShot(studio ? { pose: exercise.anim, muscles: exercise.muscles, spin: true, rect: [0.03, 0.12, 0.97, blocked ? 0.54 : 0.74] } : { pose: 'stand', hidden: true });
   const toggleSound = () => { setSound(!sound); setVoice(!sound); setSettings({ sound: !sound, voice: !sound }); };
 
   return (
-    <div className="wk-full wk-cam" role="group" aria-label={`Camera coach, ${exercise.name}`}>
+    <div className={`wk-full ${studio ? '' : 'wk-cam'}`} role="group" aria-label={`Camera coach, ${exercise.name}`}>
       <style>{WK_CSS}</style>
       <div className="wk-layer" style={wide && !demo ? { inset: 'auto 0', top: '50%', height: 'auto', aspectRatio: wide, transform: 'translateY(-54%)' } : undefined}>
-        {!demo && <video ref={video} className="wk-layer" playsInline muted style={{ objectFit: 'cover', transform: mirror ? 'scaleX(-1)' : undefined, opacity: blocked ? 0 : 1 }} />}
-        <canvas ref={canvas} className="wk-layer" aria-hidden style={demo ? { objectFit: 'contain' } : undefined} />
+        {!demo && <video ref={video} className="wk-layer" playsInline muted style={{ objectFit: 'cover', transform: mirror ? 'scaleX(-1)' : undefined, opacity: studio ? 0 : 1 }} />}
+        <canvas ref={canvas} className="wk-layer" aria-hidden style={demo ? { objectFit: 'contain' } : studio ? { opacity: 0 } : undefined} />
       </div>
 
+      {!calm && live && shown > 0 && !hold && <i key={`f${shown}`} className="wk-flash" style={{ background: golden === shown ? '#FFD23F' : '#fff', opacity: hit && shown === target ? 0.85 : golden === shown ? 0.7 : 0.28 }} />}
       <div className="wk-pad" style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        <div className="row wk-shade" style={{ padding: '6px 8px 6px 22px' }}>
+        <div className={`row ${studio ? '' : 'wk-shade'}`} style={{ padding: studio ? 0 : '6px 8px 6px 22px', gap: 4 }}>
           <div className="grow">
             <div className="h3">{exercise.name}</div>
             <div className="small dim">{demo ? 'Demo, nothing is recorded' : headline ?? (target ? `Target ${target}${hold ? ' seconds' : ' reps'}` : 'Do as many good ones as you can')}</div>
@@ -197,7 +200,7 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
             {!loading && (
               <div style={{ marginTop: 8 }}>
                 <div ref={num} key={shown} className="cast num wk-giant bump" style={{ color: golden && golden === shown ? 'var(--pop)' : '#fff', width: 'fit-content' }}>{shown}</div>
-                {golden > 0 && golden === shown && <div className="cast h2 pop" style={{ color: 'var(--yellow)' }}>Golden rep</div>}
+                {golden > 0 && golden === shown && <div className="cast h2 pop" style={{ color: 'var(--pop)' }}>Golden rep</div>}
                 {!calm && live && tracker.combo >= 2 && <div className="cast h2" style={{ textShadow: '0 2px 8px #000' }}>{tracker.combo} in a row</div>}
                 {ghost && <div className="h3" style={{ textShadow: '0 2px 8px #000' }}>{shown > ghost.score ? `You passed ${ghost.name}` : `${ghost.name} did ${ghost.score}`}</div>}
               </div>
@@ -206,15 +209,15 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
 
             <div className="stack" style={{ marginTop: 'auto' }}>
               {loading ? (
-                <div className="wk-shade stack" style={{ padding: 22 }} role="status">
-                  <div className="cast h2">{status === 'loading' ? 'Opening the camera' : 'Getting your coach ready'}</div>
+                <div className="stack" role="status">
+                  <div className="cast h1">{status === 'loading' ? 'Opening the camera' : 'Waking your coach'}</div>
                   <Sleeve value={status === 'model' ? progress : 0.05} label="Coach model loading" />
                   <div className="small dim">{status === 'model' ? `${Math.round(progress * 100)} percent. ` : ''}Video never leaves this phone.</div>
                 </div>
               ) : (
                 <div className="wk-shade" style={{ padding: '18px 22px' }} aria-live="polite">
-                  <div className="cast h2" style={{ color: st.cueKind === 'fix' ? 'var(--yellow)' : 'var(--chalk)' }}>
-                    {st.cue ?? (hit ? (hold ? 'Target. Keep holding' : 'Target hit. 2 more?') : live ? exercise.cues[1] : 'Get into position')}
+                  <div className="cast h2" style={{ color: st.cueKind === 'fix' ? 'var(--pop)' : '#fff' }}>
+                    {st.cue ?? (hit ? (hold ? 'Target. Keep holding' : 'Target. Two more?') : live ? exercise.cues[1] : 'Get into position')}
                   </div>
                   {!live && !demo && <div className="small dim" style={{ marginTop: 6 }}>{setupHint(exercise)} Video never leaves this phone.</div>}
                   {(live || demo) && <div className="row small" style={{ marginTop: 10 }}><span>Form</span><div className="grow"><Sleeve thin value={st.form / 100} label="Form score" /></div><span className="num">{Math.round(st.form)}</span></div>}

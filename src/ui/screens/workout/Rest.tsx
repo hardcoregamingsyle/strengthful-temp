@@ -6,6 +6,7 @@ import { Behind, Mega, Pad, useShot } from '../../stage';
 import { sfx } from '../../fx/sound';
 import { buzz } from '../../fx/haptics';
 import { say } from '../../fx/voice';
+import { Flood, useRoom } from './room';
 
 export default function Rest({ seconds, next, banked, calm, onDone }: { seconds: number; next: SessionStep; banked: number; calm: boolean; onDone: () => void }) {
   const [end, setEnd] = useState(() => Date.now() + seconds * 1000);
@@ -13,7 +14,8 @@ export default function Rest({ seconds, next, banked, calm, onDone }: { seconds:
   const over = useRef(false);
   const ex = EXERCISES.find((e) => e.id === next.exerciseId)!;
 
-  useShot({ pose: ex.anim, muscles: ex.muscles, rect: [0.03, 0.10, 0.97, 0.62], spin: true });
+  const [foot, y] = useRoom<HTMLElement>(), [total, setTotal] = useState(seconds), top = 0.165, room = y - top;
+  useShot({ pose: ex.anim, muscles: ex.muscles, rect: calm ? [0.03, 0.12, 0.97, y - 0.015] : [0.05, top + room * 0.5, 0.95, y - 0.01], spin: true });
 
   useEffect(() => {
     if (calm) return;
@@ -30,16 +32,16 @@ export default function Rest({ seconds, next, banked, calm, onDone }: { seconds:
 
   return (
     <>
-      {!calm && <Behind><Mega top={0.115} h={0.40} style={{ opacity: 0.92 }}>{left}</Mega></Behind>}
+      {!calm && <Behind><Flood p={left / total} slow /><Mega key={left <= 3 ? left : 'r'} top={top} h={room * 0.56} fill={0.92} style={left <= 3 ? { textIndent: '-.035em', animation: 'wkslam .5s cubic-bezier(.2, 1.5, .4, 1) both' } : { textIndent: '-.035em' }}>{left}</Mega></Behind>}
       {banked > 0 && <p className="cast h2 pop" style={{ alignSelf: 'flex-start', background: 'var(--ink)', color: 'var(--on)', borderRadius: 99, padding: '9px 18px 10px', marginTop: 8 }}>+{banked} XP</p>}
       <Pad />
-      <section className="stack">
+      <section ref={foot} className="stack">
         <div>
           <p className="h3">{calm ? 'Take your time. ' : 'Breathe. '}Next, {next.target} {next.unit === 'sec' ? 'seconds' : 'reps'}{ex.unilateral ? ' each side' : ''}</p>
           <h1 className="cast wk-name">{ex.name}</h1>
         </div>
         <div className="row">
-          {!calm && <Btn kind="soft" size="lg" onClick={() => { setEnd((e) => e + 15000); setLeft((l) => l + 15); }}>+15 s</Btn>}
+          {!calm && <Btn kind="soft" size="lg" onClick={() => { setEnd((e) => e + 15000); setLeft((l) => l + 15); setTotal((t) => t + 15); buzz('light'); }}>+15 s</Btn>}
           <Btn size="lg" block onClick={onDone}>{calm ? 'Ready' : 'Skip rest'}</Btn>
         </div>
       </section>

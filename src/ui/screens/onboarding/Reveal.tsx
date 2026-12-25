@@ -3,7 +3,6 @@ import { PATTERNS, type Pattern } from '../../../types';
 import { initBrain, nextUnlock, strengthScore } from '../../../engine';
 import { useApp } from '../../../store/store';
 import { Btn, Sleeve } from '../../components/kit';
-import { Behind, Mega } from '../../stage';
 import { sfx } from '../../fx/sound';
 import { buzz } from '../../fx/haptics';
 import { burst } from '../../fx/particles';
@@ -43,13 +42,12 @@ export function Reveal({ draft, total, back }: { draft: Draft; total: number; ba
   const eta = u ? u.etaDays ?? Math.max(5, Math.round((u.need - u.have) / (0.05 * made.profile.daysPerWeek))) : 0;
 
   return (
-    <Frame done={total} total={total} back={back} scene={{ pose: done ? 'proud' : 'stand', rect: [0.04, 0.09, 0.96, 0.56], spin: true }}
+    <Frame done={total} total={total} back={back} big={n} scene={{ pose: done ? 'flex' : 'stand', yaw: 14, spin: true }}
       title={`${made.profile.name ? `${made.profile.name}, you` : 'You'} start at ${done ? made.score : '...'}`}
       footer={<Btn size="lg" block silent onClick={() => {
         sfx('go'); buzz('heavy'); if (!calm) burst('spark', innerWidth / 2, innerHeight - 80, 2);
         clearDraft(); finish(made.profile, made.assessment);
       }}>Save my start</Btn>}>
-      <Behind><Mega top={0.115} h={0.40}>{n}</Mega></Behind>
       <p aria-live="polite">{done ? 'MAX is 100. This statue is you: every session carves it a little sharper.' : 'Measuring you up'}</p>
       {u && (
         <div className="stack" style={{ gap: 8, marginTop: 4 }}>

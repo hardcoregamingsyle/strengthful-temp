@@ -61,7 +61,7 @@ export default function You() {
         <nav aria-label="More" className="lines">
           <Link title="Shop" detail={`${g.chalk.toLocaleString()} chalk to spend`} onClick={() => go({ name: 'shop' })} />
           <Link title="Dare a friend" detail={incoming ? 'A dare is waiting for you' : 'Send your best set as a challenge'} onClick={() => go({ name: 'dare' })} />
-          <Link title="Hooked, on purpose" detail="Every trick this app uses on you, with the research" onClick={() => go({ name: 'science' })} />
+          <Link title="Hooked, on purpose" detail="Every trick this app uses, and the research" onClick={() => go({ name: 'science' })} />
         </nav>
         <AccountRow />
         <SettingsBlock profile={profile} />

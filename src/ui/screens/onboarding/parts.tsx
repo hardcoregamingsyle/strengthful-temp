@@ -1,22 +1,35 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { IconBtn, Sleeve } from '../../components/kit';
-import { Pad, useShot, type Shot } from '../../stage';
+import { Behind, Mega, Pad, useShot, type Shot } from '../../stage';
 
-/** `scene` gives the statue the middle of the screen. Without it, the statue sits in the corner and thinks along. */
-export function Frame({ done, total, back, title, sub, footer, children, scene, corner = true }: {
-  done: number; total: number; back?: () => void; title?: ReactNode; sub?: ReactNode; footer?: ReactNode; children?: ReactNode; scene?: Shot; corner?: boolean;
+/**
+ * One question. The statue gets exactly the room between the progress bar and the words, whatever the phone,
+ * so nothing ever prints over it. `big` stands behind the statue in giant type.
+ */
+export function Frame({ done, total, back, title, sub, footer, children, scene, big, tight, onTap }: {
+  done: number; total: number; back?: () => void; title?: ReactNode; sub?: ReactNode; footer?: ReactNode; children?: ReactNode;
+  scene?: Shot; big?: string | number; tight?: boolean; onTap?: () => void;
 }) {
-  useShot(scene ?? (corner ? { pose: 'thinker', yaw: -38, rect: [0.60, 0.075, 0.99, 0.30] } : null));
+  const gap = useRef<HTMLDivElement>(null), [room, setRoom] = useState<[number, number]>([0.08, 0.5]);
+  useLayoutEffect(() => {
+    const el = gap.current; if (!el) return;
+    const fit = () => { const r = el.getBoundingClientRect(), y = scrollY, H = innerHeight || 1; setRoom([+((r.top + y) / H).toFixed(3), +((r.bottom + y) / H).toFixed(3)]); };
+    fit(); const ro = new ResizeObserver(fit); ro.observe(el); addEventListener('resize', fit);
+    return () => { ro.disconnect(); removeEventListener('resize', fit); };
+  }, []);
+  const tall = room[1] - room[0], fits = tall * innerHeight > 92;
+  useShot(scene && fits ? { ...scene, rect: [0.05, room[0] + 0.012, 0.95, room[1] - 0.022] } : null);
   return (
-    <main className={scene ? 'poster full ob' : 'screen full ob'}>
+    <main className="poster full ob">
       <style>{CSS}</style>
       <header className="row" style={{ minHeight: 48, gap: 6 }}>
         {back ? <IconBtn icon="back" label="Back" onClick={back} style={{ marginLeft: -14 }} /> : null}
         <span className="grow"><Sleeve thin value={done / total} label="Setup progress" /></span>
       </header>
-      {scene && <Pad />}
-      <div className={`ob-body slidein ${scene ? 'low' : ''}`}>
-        {title && <h1 className="cast h1" style={!scene && corner ? { minHeight: '19dvh', maxWidth: '62%', display: 'flex', alignItems: 'flex-end' } : undefined}>{title}</h1>}
+      {big !== undefined && big !== '' && fits && <Behind><Mega top={room[0] + 0.012} h={tall * 0.86}>{big}</Mega></Behind>}
+      <div ref={gap} className={`ob-gap ${tight ? 'tight' : ''}`}><Pad onTap={onTap} /></div>
+      <div className="ob-body slidein">
+        {title && <h1 className="cast h1">{title}</h1>}
         {sub && <p>{sub}</p>}
         {children}
       </div>
@@ -26,14 +39,26 @@ export function Frame({ done, total, back, title, sub, footer, children, scene, 
 }
 
 const CSS = `
-.screen.ob { gap: 18px; }
-.ob-body { flex: 1; display: flex; flex-direction: column; gap: 18px; min-width: 0; overflow-wrap: anywhere; }
-.ob-body.low { flex: none; gap: 12px; }
-.ob-foot { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 14px 0 calc(var(--safe-b) + 4px); margin-bottom: -4px; z-index: 5; }
-.poster .ob-foot { padding-top: 18px; }
-.ob-chips { display: flex; flex-wrap: wrap; gap: 10px; }
+.poster.ob { height: auto; min-height: 100dvh; }
+.ob-gap { flex: 1 1 0; min-height: 24dvh; margin: 0 calc(var(--pad) * -1); display: flex; }
+.ob-gap.tight { min-height: 0; }
+.ob-gap > .pad { margin: 0; }
+.ob-body { flex: none; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ob-body > h1, .ob-body > p { overflow-wrap: anywhere; }
+.ob-foot { display: flex; flex-direction: column; gap: 6px; padding-top: 18px; }
+.ob-chips { display: flex; flex-wrap: wrap; gap: 9px; }
+.ob-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ob-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.ob-grid .choice { padding-inline: 20px; min-height: 58px; }
+.ob-grid .choice .h3 { font-size: 17px; }
 .ob .chip { white-space: normal; }
 .ob .btn { white-space: normal; padding-inline: 18px; }
-.ob-check { display: flex; gap: 14px; align-items: center; min-height: 56px; cursor: pointer; }
+.ob-days { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.ob-days .chip { justify-content: center; padding: 0; min-height: 50px; font-size: 19px; font-weight: 800; }
+/* the number itself stands behind the statue, so the dial only names the unit */
+.ob-dial .num { display: none; }
+.ob-dial .h3 { font-size: 22px; margin: 0 !important; }
+.ob-check { display: flex; gap: 14px; align-items: center; min-height: 60px; border-radius: 34px; padding: 10px 22px; cursor: pointer; }
 .ob-check input { width: 28px; height: 28px; flex: none; margin: 0; accent-color: var(--ink); }
+@media (max-height: 700px) { .ob .h1 { font-size: 40px; } .ob-body { gap: 11px; } .ob .btn.lg { min-height: 60px; } .ob .choice { min-height: 54px; padding-block: 6px; } .ob .stack { gap: 9px; } .ob-foot { padding-top: 14px; } }
 `;

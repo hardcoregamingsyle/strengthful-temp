@@ -7,7 +7,7 @@
 :root {
   --bg: #E4532A; --hi: #F2744B; --lo: #CF4520; --ink: #1E0A04; --i: 30 10 4; --on: #FFE9DB; --big: #FFE6D3; --sheet: #FFE9DB; --pop: #B5300C; --pop-on: #FFF4EA;
   --dim: rgb(var(--i) / .84); --faint: rgb(var(--i) / .74); --line: rgb(var(--i) / .2); --wash: rgb(var(--i) / .1);
-  --pad: 22px; --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --nav: calc(var(--safe-b) + 62px);
+  --pad: 22px; --safe-t: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); --safe-b: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); --nav: calc(var(--safe-b) + 62px);
   --ease: cubic-bezier(.2, .9, .25, 1); --spring: cubic-bezier(.3, 1.6, .5, 1);
   /* names older parts of the app still use */
   --floor: var(--on); --floor-2: var(--wash); --floor-3: var(--wash); --chalk: var(--ink); --steel: var(--faint); --steel-dark: rgb(var(--i) / .45);

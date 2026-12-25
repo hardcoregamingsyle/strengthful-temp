@@ -20,7 +20,8 @@ const svg = (ph: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="640"
 <rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="#cfd3d6"/><rect x="${x0}" y="${box.y + box.h - 0.06}" width="${w}" height="1" fill="#8f7358"/>
 ${parts(e.anim, poseAt(e.anim, ph)).map((p) => `<path d="${p.d}" style="fill:${p.fill};stroke:${p.stroke ?? 'none'}" stroke-width="${p.sw ?? 0.007}" opacity="${p.opacity ?? 1}"/>`).join('')}</svg>`;
 
-const args = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+const args = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', ...(process.env.CI ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : ['--use-angle=d3d11'])];
+const LEAD = 16; // seconds of standing still while the model loads
 const b0 = await chromium.launch({ channel: 'chrome' });
 const p0 = await b0.newPage({ viewport: { width: 640, height: 480 } });
 await p0.setContent(`<style>:root{${Object.entries(css).map(([k, v]) => `${k}:${v}`).join(';')}}body{margin:0}</style><div id=a></div>`);
@@ -28,8 +29,8 @@ const N = Math.round(sec * FPS), one: Buffer[] = [];
 for (let i = 0; i < N; i++) { await p0.evaluate((s) => { document.getElementById('a')!.innerHTML = s; }, svg(i / N)); one.push(await p0.screenshot({ type: 'jpeg', quality: 88 })); }
 writeFileSync(`${out}/${id}-frame.jpg`, one[N >> 1]);
 await b0.close();
-// 4 still seconds to get ready, then the reps, then stillness
-const still = Array.from({ length: FPS * 7 }, () => one[0]);
+// time to load and get ready, then the reps, then stillness
+const still = Array.from({ length: FPS * LEAD }, () => one[0]);
 const film = Buffer.concat([...still, ...Array.from({ length: reps }, () => one).flat(), ...Array.from({ length: FPS * 30 }, () => one[0])]);
 const file = `${out}/${id}.mjpeg`; writeFileSync(file, film);
 
@@ -43,7 +44,7 @@ const go = page.getByRole('button', { name: /^(start|go)/i });
 if (await go.count().catch(() => 0)) await go.first().click({ timeout: 1500 }).catch(() => {});
 let max = 0, first = 0; const t0 = Date.now();
 const cues = new Set<string>();
-while (Date.now() - t0 < (7 + reps * sec + 14) * 1000) {
+while (Date.now() - t0 < (LEAD + reps * sec + 7) * 1000) {
   const s = await page.evaluate(() => ({ n: document.querySelector('.wk-giant')?.textContent ?? '', cue: document.querySelector('[aria-live=polite] .cast')?.textContent ?? '', all: document.body.innerText.slice(0, 90) })).catch(() => ({ n: '', cue: '', all: '' }));
   const n = parseInt(s.n) || 0; if (s.cue) cues.add(s.cue);
   if (n > max) { max = n; if (!first) first = Date.now(); if (n === 2) await page.screenshot({ path: `${out}/${id}-live.png` }); }
@@ -53,4 +54,4 @@ while (Date.now() - t0 < (7 + reps * sec + 14) * 1000) {
 await page.screenshot({ path: `${out}/${id}-end.png` });
 await b.close();
 console.log(JSON.stringify({ exercise: id, trueReps: reps, counted: max, cues: [...cues].slice(0, 10) }));
-process.exit(0);
+process.exit(Math.abs(max - reps) <= 1 ? 0 : 1);

@@ -18,7 +18,7 @@ export default function AuthScreen() {
   const [busy, setBusy] = useState<null | 'google' | 'email'>(null);
   const [err, setErr] = useState('');
 
-  useShot({ pose: 'proud', focus: 'bust', yaw: -18, rect: [0.42, 0.05, 1.02, 0.36] });
+  useShot({ pose: 'proud', focus: 'bust', yaw: -20, rect: [0.42, 0.035, 1.06, 0.47] });
 
   const run = async (kind: 'google' | 'email', f: () => Promise<void>) => {
     setBusy(kind); setErr('');
@@ -34,37 +34,38 @@ export default function AuthScreen() {
   const title = mode === 'up' ? `Save your start${profile?.name ? `, ${profile.name}` : ''}` : mode === 'in' ? 'Welcome back' : 'New password';
   return (
     <Screen full back={!profile ? () => ask(false) : mode === 'reset' ? () => setMode('in') : undefined}>
-      <h1 className="cast h1" style={{ minHeight: '17dvh', maxWidth: '58%', display: 'flex', alignItems: 'flex-end' }}>{title}</h1>
-      <p>
-        {mode === 'up' ? 'Make an account so your strength, streak and plan are never lost, even if you change phones.'
-          : mode === 'in' ? 'Sign in and pick up where you left off.' : 'We will email you a link to set a new one.'}
-      </p>
-      {mode !== 'reset' && (
-        <button type="button" className="btn block lg" disabled={!!busy} onClick={() => run('google', signInGoogle)}
-          style={{ background: '#fff', color: '#1f1f1f' }}>
-          <GoogleMark /> {busy === 'google' ? 'Opening Google' : 'Continue with Google'}
-        </button>
-      )}
-      {mode !== 'reset' && <div className="row dim small"><hr className="rule grow" /><span>or use your email</span><hr className="rule grow" /></div>}
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <label className="stack" style={{ gap: 6 }}><span className="small" style={{ fontWeight: 600 }}>Email</span>
-          <input className="field" type="email" name="email" autoComplete="email" inputMode="email" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      <h1 className="cast h1" style={{ height: 'clamp(104px, 27dvh, 260px)', maxWidth: '54%', display: 'flex', alignItems: 'flex-end' }}>{title}</h1>
+      {/* solid paper: the statue looks over its edge, the words never print on it */}
+      <div className="paper stack" style={{ paddingTop: 24, gap: 14 }}>
+        <p>
+          {mode === 'up' ? 'Keep your strength, streak and plan safe, even on a new phone.'
+            : mode === 'in' ? 'Sign in and pick up where you left off.' : 'We will email you a link to set a new one.'}
+        </p>
         {mode !== 'reset' && (
-          <label className="stack" style={{ gap: 6 }}><span className="small" style={{ fontWeight: 600 }}>Password</span>
-            <span style={{ position: 'relative' }}>
-              <input className="field" type={show ? 'text' : 'password'} name="password" minLength={6} required style={{ paddingRight: 76 }}
-                autoComplete={mode === 'up' ? 'new-password' : 'current-password'} value={pass} onChange={(e) => setPass(e.target.value)} />
-              <button type="button" onClick={() => setShow(!show)} aria-pressed={show} className="small dim" style={{ position: 'absolute', right: 8, top: 8, height: 44, padding: '0 16px', fontWeight: 700 }}>{show ? 'Hide' : 'Show'}</button>
-            </span></label>
+          <button type="button" className="btn block lg" disabled={!!busy} onClick={() => run('google', signInGoogle)}
+            style={{ background: '#fff', color: '#1f1f1f', boxShadow: 'inset 0 0 0 2px rgb(var(--i) / .16)' }}>
+            <GoogleMark /> {busy === 'google' ? 'Opening Google' : 'Continue with Google'}
+          </button>
         )}
-        {err && <p role="alert" style={{ fontWeight: 700, background: 'var(--sheet)', padding: '12px 20px', borderRadius: 26 }}>{err}</p>}
-        <Btn type="submit" block size="lg" disabled={!!busy}>{busy === 'email' ? 'One moment' : mode === 'up' ? 'Create account' : mode === 'in' ? 'Sign in' : 'Send the link'}</Btn>
-      </form>
-      <div className="center">
-        {mode === 'in' && <Btn kind="bare" onClick={() => { setErr(''); setMode('reset'); }}>Forgot your password?</Btn>}
-        {profile && mode !== 'reset' && <Btn kind="bare" onClick={() => { setErr(''); setMode(mode === 'up' ? 'in' : 'up'); }}>{mode === 'up' ? 'I already have an account' : 'Make a new account'}</Btn>}
+        <form className="stack" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+          {mode !== 'reset' && <p className="small dim center">or with your email</p>}
+          <input className="field" type="email" name="email" aria-label="Email" placeholder="Email" autoComplete="email" inputMode="email" autoCapitalize="none" required value={email} onChange={(e) => { setEmail(e.target.value); setErr(''); }} />
+          {mode !== 'reset' && (
+            <span style={{ position: 'relative' }}>
+              <input className="field" type={show ? 'text' : 'password'} name="password" aria-label="Password" placeholder={mode === 'up' ? 'Password (6 or more)' : 'Password'} minLength={6} required style={{ paddingRight: pass ? 84 : 24 }}
+                autoComplete={mode === 'up' ? 'new-password' : 'current-password'} value={pass} onChange={(e) => { setPass(e.target.value); setErr(''); }} />
+              {pass && <button type="button" onClick={() => setShow(!show)} aria-pressed={show} className="small" style={{ position: 'absolute', right: 8, top: 8, height: 44, padding: '0 16px', fontWeight: 700 }}>{show ? 'Hide' : 'Show'}</button>}
+            </span>
+          )}
+          {err && <p role="alert" className="wiggle" key={err} style={{ fontWeight: 700, background: 'var(--ink)', color: 'var(--on)', padding: '13px 22px', borderRadius: 26 }}>{err}</p>}
+          <Btn type="submit" block size="lg" disabled={!!busy}>{busy === 'email' ? 'One moment' : mode === 'up' ? 'Create account' : mode === 'in' ? 'Sign in' : 'Send the link'}</Btn>
+        </form>
+        <div className="center">
+          {mode === 'in' && <Btn kind="bare" onClick={() => { setErr(''); setMode('reset'); }}>Forgot your password?</Btn>}
+          {profile && mode !== 'reset' && <Btn kind="bare" onClick={() => { setErr(''); setMode(mode === 'up' ? 'in' : 'up'); }}>{mode === 'up' ? 'I already have an account' : 'Make a new account'}</Btn>}
+        </div>
+        {mode === 'up' && (profile?.age ?? 18) < 18 && <p className="small dim center">Under 18? Check with a parent or guardian first.</p>}
       </div>
-      {mode === 'up' && (profile?.age ?? 18) < 18 && <p className="small dim center">If you are under 18, check with a parent or guardian before you make an account.</p>}
     </Screen>
   );
 }

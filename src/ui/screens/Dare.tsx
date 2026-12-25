@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { useApp, uid } from '../../store/store';
 import * as game from '../../game';
@@ -11,6 +11,8 @@ import { Behind, Mega, useShot } from '../stage';
 import { sfx } from '../fx/sound';
 import { buzz } from '../fx/haptics';
 import { burst } from '../fx/particles';
+import { GEAR } from './body/common';
+import { FIT, useGap, within } from './move/gap';
 
 const unitWords = (e: Exercise, n: number) => {
   const name = e.name.toLowerCase();
@@ -20,16 +22,21 @@ const unitWords = (e: Exercise, n: number) => {
   return `reps of ${name}`;
 };
 
-const CSS = `.dr-code{width:100%;min-height:96px;padding:16px 22px;border-radius:32px;resize:vertical;font-size:15px;overflow-wrap:anywhere}`;
+const CSS = `.dr-code{width:100%;min-height:96px;padding:16px 22px;border-radius:32px;resize:vertical;font-size:15px;overflow-wrap:anywhere}` + FIT;
 
-/** The dare as a poster: their number behind the statue, their words in front. */
-function Poster({ from, e, score, form, title }: { from: string; e: Exercise; score: number; form: number | null; title: string }) {
-  useShot({ pose: e.anim, muscles: e.muscles, spin: true, rect: [0.03, 0.09, 0.97, 0.52] });
+/** Keeps "push-ups" in one piece at the end of a line. */
+const whole = (text: string) => text.split(' ').map((w, i) => <Fragment key={i}>{i > 0 && ' '}{w.includes('-') ? <span style={{ whiteSpace: 'nowrap' }}>{w}</span> : w}</Fragment>);
+
+/** The dare as a poster: the number behind the statue, the challenge and its buttons under it, all on one screen. */
+function Poster({ e, score, form, title, line, children }: { e: Exercise; score: number; form: number | null; title: string; line: string; children: ReactNode }) {
+  const gap = useGap('.dr-fit', { top: 0.09, h: 0.4 });
+  useShot({ pose: e.anim, muscles: e.muscles, spin: true, rect: within(gap, 0.2, 0.985, 0.06) });
   return (
-    <Hero title={title} back={() => useApp.getState().go({ name: 'you' })} h={74}>
-      <Behind><Mega top={0.115} h={0.38}>{score}</Mega></Behind>
-      <h2 className="cast h1">{from} did {score} {unitWords(e, score)}. Your turn.</h2>
+    <Hero title={title} back={() => useApp.getState().go({ name: 'you' })} h={100}>
+      <Behind><Mega top={gap.top + 0.01} h={gap.h * 0.8} fill={0.84}>{score}</Mega></Behind>
+      <h2 className="cast h1">{whole(line)}</h2>
       {form !== null && <p className="h3" style={{ marginTop: 8 }}>Form {form} out of 100</p>}
+      <div className="stack" style={{ marginTop: 16 }}>{children}</div>
     </Hero>
   );
 }
@@ -72,24 +79,21 @@ function Incoming({ dare }: { dare: DareT }) {
   };
 
   return (
-    <>
-      <Poster title="You got dared" from={dare.from} e={e} score={dare.score} form={dare.form} />
-      <div className="after" style={{ gap: 16 }}>
-      {!profile && <p>Set yourself up first. The dare will wait for you.</p>}
-      {sore.length > 0 && <p>You marked a sore spot this move loads, so sit this one out. No thanks is a fine answer.</p>}
-      {missing.length > 0 && <p>This one needs a {missing.join(' and a ')}. Add it in your settings if you have it.</p>}
-      {stretch && sore.length === 0 && <p>That is well past your level today. Do what you can with good form, it all counts.</p>}
-      {busy && <p>You have a workout open. Finish it, then take the dare.</p>}
-      <div className="stack">
+    <div className="fit dr-fit">
+      <Poster title="You got dared" e={e} score={dare.score} form={dare.form} line={`${dare.from} did ${dare.score} ${unitWords(e, dare.score)}. Your turn.`}>
+        {!profile && <p>Set yourself up first. The dare will wait for you.</p>}
+        {sore.length > 0 && <p>This move loads a spot you marked as sore, so sit this one out. That is the strong choice.</p>}
+        {missing.length > 0 && <p>This one needs {missing.map((q) => GEAR[q]).join(' and ')}. Add it in your settings if you have it.</p>}
+        {stretch && sore.length === 0 && <p>That is past your level today. Do what you can with good form. It all counts.</p>}
+        {busy && <p>You have a workout open. Finish it, then take the dare.</p>}
         {!profile
           ? <Btn size="lg" block onClick={() => go({ name: 'home' })}>Set up</Btn>
           : busy
             ? <Btn size="lg" block onClick={() => go({ name: 'workout' })}>Back to my workout</Btn>
             : sore.length === 0 && missing.length === 0 && <Btn size="lg" block silent onClick={accept}>Go for {target}</Btn>}
         <Btn kind="bare" block onClick={() => { receiveDare(null); go({ name: 'home' }); }}>No thanks</Btn>
-      </div>
-      </div>
-    </>
+      </Poster>
+    </div>
   );
 }
 
@@ -145,34 +149,32 @@ function Create() {
 
   if (!best) return <First />;
   return (
-    <>
-      <Poster title="Dare a friend" from={name} e={EX[best.exerciseId]!} score={best.done} form={best.form === null ? null : Math.round(best.form)} />
-      <div className="after">
-      <div className="stack">
-        <div className="row-x" role="group" aria-label="Pick a best to send">
+    <div className="fit dr-fit">
+      <Poster title="Dare a friend" e={EX[best.exerciseId]!} score={best.done} form={best.form === null ? null : Math.round(best.form)} line={`${best.done} ${unitWords(EX[best.exerciseId]!, best.done)}. Who can beat that?`}>
+        {bests.length > 1 && <div className="row-x" role="group" aria-label="Pick a best to send">
           {bests.map((b) => <Chip key={b.exerciseId} on={b === best} onClick={() => { setPick(b.exerciseId); setLink(null); }}>{b.done} {EX[b.exerciseId]!.name}</Chip>)}
-        </div>
+        </div>}
         <Btn size="lg" block onClick={() => void share()}>Send the dare</Btn>
         <Btn kind="bare" block onClick={() => void copy()}>Copy it instead</Btn>
         {link && <textarea className="field dr-code" readOnly aria-label="Your dare, select and copy it" value={link} onFocus={(e) => e.currentTarget.select()} />}
-      </div>
-      <Paste />
-      </div>
-    </>
+      </Poster>
+      <div className="after"><Paste /></div>
+    </div>
   );
 }
 
 function First() {
-  useShot({ pose: 'discus', yaw: 60, spin: true, rect: [0.03, 0.09, 0.97, 0.56] });
+  const gap = useGap('.dr-fit', { top: 0.09, h: 0.44 });
+  useShot({ pose: 'discus', yaw: 60, spin: true, rect: within(gap, 0, 0.985) });
   return (
-    <>
-      <Hero title="Dare a friend" back={() => useApp.getState().go({ name: 'you' })} h={80}>
+    <div className="fit dr-fit" style={{ '--fit': '84dvh' } as React.CSSProperties}>
+      <Hero title="Dare a friend" back={() => useApp.getState().go({ name: 'you' })} h={84}>
         <h2 className="cast h1">Set a score first</h2>
         <p style={{ margin: '8px 0 16px' }}>Finish one workout and your best sets show up here, ready to send.</p>
         <Btn block size="lg" onClick={() => useApp.getState().go({ name: 'home' })}>Go train</Btn>
       </Hero>
       <div className="after"><Paste /></div>
-    </>
+    </div>
   );
 }
 

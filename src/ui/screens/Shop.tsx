@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { Item, ItemSlot } from '../../types';
 import { useApp } from '../../store/store';
 import * as game from '../../game';
-import { Btn, CountUp, IconBtn, Segmented, plural, toast } from '../components/kit';
+import { Btn, CountUp, IconBtn, Segmented, plural } from '../components/kit';
 import { Behind, Pad, Words, dressUp, useShot } from '../stage';
 import { setSoundPack, sfx } from '../fx/sound';
 import { buzz } from '../fx/haptics';
 import { burst } from '../fx/particles';
 import { Chest } from './rewards/Chest';
 import { RARITY_LABEL, Swatch } from './rewards/Swatch';
+import { REWARD_CSS, useRoom } from './rewards/Beats';
 
 const SLOTS: { value: ItemSlot; label: string }[] = [
   { value: 'bar', label: 'Kit' }, { value: 'floor', label: 'Paint' }, { value: 'trail', label: 'Dust' },
@@ -23,22 +24,26 @@ export default function Shop() {
   const chalk = useApp((s) => s.game.chalk), owned = useApp((s) => s.game.items), equipped = useApp((s) => s.game.equipped), chests = useApp((s) => s.game.chests.length);
   const { buy, equip, go } = useApp.getState();
   const [slot, setSlot] = useState<ItemSlot>('bar');
-  const [picked, setPicked] = useState<string | null>(null);
+  /** The room opens with something already tried on: what you wear, or the first thing you can afford. */
+  const first = (s: ItemSlot) => { const g = useApp.getState().game, all = game.ITEMS.filter((i) => i.slot === s); return g.equipped[s] ?? (all.find((i) => !g.items.includes(i.id) && i.id !== BUILT_IN && game.itemPrice(i) <= g.chalk) ?? all[0])?.id ?? null; };
+  const [picked, setPicked] = useState<string | null>(() => first('bar'));
+  const [joy, setJoy] = useState(false), joyT = useRef(0), room = useRoom(0.62);
   const [boxes, setBoxes] = useState(false);
   const timers = useRef<number[]>([]);
   const stopDemo = () => { timers.current.forEach(clearTimeout); timers.current = []; };
   const restore = () => setSoundPack(byId(useApp.getState().game.equipped.sound)?.value);
-  useEffect(() => () => { stopDemo(); restore(); dressUp(null); }, []);
+  const tryOn = (i?: Item) => dressUp(i?.slot === 'bar' ? { kit: i.value } : i?.slot === 'floor' ? { paint: i.value } : null);
+  useEffect(() => { tryOn(byId(picked ?? undefined)); return () => { stopDemo(); restore(); dressUp(null); clearTimeout(joyT.current); }; }, []);
 
   const items = game.ITEMS.filter((i) => i.slot === slot);
   const has = (i: Item) => i.id === BUILT_IN || owned.includes(i.id);
   const isOn = (i: Item) => (equipped[i.slot] ? equipped[i.slot] === i.id : i.id === BUILT_IN);
   const sel = picked ? byId(picked) : undefined, title = (sel?.slot === 'title' ? sel : byId(equipped.title))?.value;
-  useShot(boxes ? null : { pose: slot === 'floor' ? 'flex' : 'proud', spin: true, yaw: 14, rect: [0.03, 0.09, 0.97, 0.56], muscles: slot === 'floor' ? { chest: 1, shoulders: 1, abs: 1, quads: 1, biceps: 1, lats: 1 } : undefined });
+  useShot(boxes ? null : { pose: joy ? 'cheer' : slot === 'floor' ? 'flex' : 'proud', spin: true, yaw: 14, rect: [0.03, room.top, 0.97, room.bottom], muscles: slot === 'floor' ? { chest: 1, shoulders: 1, abs: 1, quads: 1, biceps: 1, lats: 1 } : undefined });
 
   const preview = (i: Item) => {
     setPicked(i.id); buzz('light');
-    if (i.slot === 'bar') dressUp({ kit: i.value }); else if (i.slot === 'floor') dressUp({ paint: i.value }); else if (i.slot === 'trail') burst('chalk', innerWidth / 2, innerHeight * 0.3, 1.6, i.value.match(/#[0-9a-f]{6}/gi) ?? undefined);
+    tryOn(i); if (i.slot === 'trail') burst('chalk', innerWidth / 2, innerHeight * 0.3, 1.6, i.value.match(/#[0-9a-f]{6}/gi) ?? undefined);
     if (i.slot !== 'sound') { sfx('tap'); return; }
     stopDemo(); setSoundPack(i.value);
     [0, 1, 2, 3].forEach((n) => timers.current.push(window.setTimeout(() => sfx('rep', n), n * 260)));
@@ -50,12 +55,14 @@ export default function Shop() {
     if (i.slot === 'sound') setSoundPack(i.value);
     sfx('clank'); buzz('medium');
   };
-  const purchase = (i: Item) => { if (!buy(i.id)) return; sfx('coin'); buzz('success'); burst('gold', innerWidth / 2, innerHeight * 0.4); toast(`${i.name} is yours`); };
+  const purchase = (i: Item) => { if (!buy(i.id)) return; sfx('coin'); buzz('success'); burst('gold', innerWidth / 2, innerHeight * 0.36, 1.5); wear(i); setJoy(true); clearTimeout(joyT.current); joyT.current = window.setTimeout(() => setJoy(false), 1900); };
 
+  const close = () => { setBoxes(false); setTimeout(() => tryOn(byId(picked ?? undefined)), 0); };
   if (boxes) return (
     <main className="poster full">
-      <header className="topline"><span className="grow" /><IconBtn icon="x" label="Close" onClick={() => setBoxes(false)} style={{ marginRight: -12 }} /></header>
-      <Chest />
+      <style>{REWARD_CSS}</style>
+      <header className="topline"><h1 className="cast" style={{ fontSize: 30 }}>{plural(chests, 'box', 'boxes')}</h1><IconBtn icon="x" label="Close" onClick={close} style={{ marginRight: -12 }} /></header>
+      <Chest onDone={close} doneLabel="Done" />
     </main>
   );
   return (
@@ -68,10 +75,12 @@ export default function Shop() {
       </header>
       <Pad />
       <section className="stack">
-        {chests > 0 && <Btn size="sm" className="pop-c" style={{ alignSelf: 'flex-start' }} onClick={() => setBoxes(true)}>{plural(chests, 'box', 'boxes')} to crack</Btn>}
-        <div style={{ minHeight: 74 }}>
-          <h2 className="cast h1">{sel ? sel.name : slot === 'sound' ? 'Tap to hear it' : 'Tap to try it on'}</h2>
-          <p style={{ marginTop: 4 }}>{sel ? `${RARITY_LABEL[sel.rarity]}${has(sel) ? ', yours' : ''}` : 'Chalk only comes from training. Nothing here costs money.'}</p>
+        <div style={{ minHeight: 66 }}>
+          <div className="row between" style={{ alignItems: 'center' }}>
+            <h2 className="cast h1 grow" style={{ minWidth: 0 }}>{sel ? joy ? `${sel.name} is yours` : sel.name : 'Tap to try it on'}</h2>
+            {chests > 0 && <Btn size="sm" className="pop-c" style={{ flex: 'none' }} aria-label={`${plural(chests, 'box', 'boxes')} to crack`} onClick={() => setBoxes(true)}>{plural(chests, 'box', 'boxes')}</Btn>}
+          </div>
+          <p style={{ marginTop: 4 }}>{sel && has(sel) ? `${RARITY_LABEL[sel.rarity]}, yours.` : `${sel ? `${RARITY_LABEL[sel.rarity]}. ` : ''}Chalk comes from training, never from money.`}</p>
         </div>
         <ul className="row-x" style={{ gap: 12, paddingBlock: 6 }}>
           {items.map((i) => (
@@ -84,7 +93,7 @@ export default function Shop() {
             </li>
           ))}
         </ul>
-        <Segmented label="Kind of item" value={slot} options={SLOTS} onChange={(s) => { setSlot(s); setPicked(null); dressUp(null); }} />
+        <Segmented label="Kind of item" value={slot} options={SLOTS} onChange={(s) => { const f = first(s); setSlot(s); setPicked(f); tryOn(byId(f ?? undefined)); }} />
         {!sel ? <Btn size="lg" block disabled>Pick something</Btn>
           : isOn(sel) ? <Btn size="lg" block disabled>In use</Btn>
           : has(sel) ? <Btn size="lg" block silent onClick={() => wear(sel)}>Use it</Btn>

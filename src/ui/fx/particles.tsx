@@ -25,28 +25,38 @@ export function burst(kind: BurstKind, x = innerWidth / 2, y = innerHeight * 0.4
   kick?.();
 }
 
+function move(b: Bit) {
+  b.life++; b.x += b.vx; b.y += b.vy; b.a += b.va;
+  if (b.kind === 'chalk') { b.vx *= 0.93; b.vy = b.vy * 0.93 - 0.015; b.r *= 1.018; }
+  else if (b.kind === 'flame') { b.vy *= 0.96; b.vx *= 0.95; b.r *= 0.975; }
+  else { b.vx *= 0.985; b.vy += b.kind === 'confetti' ? 0.24 : 0.2; }
+}
+
+/** Wipes the air clean, for example when another screen opens. */
+export function settle() { for (const b of bits) b.life = Math.max(b.life, b.max - 10); }
+
 export function ParticleHost() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current!, g = c.getContext('2d')!;
-    let id = 0;
+    let id = 0, last = 0;
     const size = () => { const d = Math.min(2, devicePixelRatio || 1); c.width = innerWidth * d; c.height = innerHeight * d; g.setTransform(d, 0, 0, d, 0, 0); };
     size(); addEventListener('resize', size);
-    const frame = () => {
+    const frame = (now: number) => {
+      /* same flight time on a slow phone as on a fast one */
+      const steps = Math.min(8, Math.max(1, Math.round((now - (last || now - 16.7)) / 16.7))); last = now;
       g.clearRect(0, 0, innerWidth, innerHeight);
       bits = bits.filter((b) => b.life < b.max && b.y < innerHeight + 40);
+      for (let n = 1; n < steps; n++) for (const b of bits) move(b);
       for (const b of bits) {
-        const k = b.life / b.max;
-        b.life++; b.x += b.vx; b.y += b.vy; b.a += b.va;
-        if (b.kind === 'chalk') { b.vx *= 0.93; b.vy = b.vy * 0.93 - 0.015; b.r *= 1.018; }
-        else if (b.kind === 'flame') { b.vy *= 0.96; b.vx *= 0.95; b.r *= 0.975; }
-        else { b.vx *= 0.985; b.vy += b.kind === 'confetti' ? 0.24 : 0.2; }
+        move(b);
+        const k = Math.min(1, b.life / b.max);
         g.globalAlpha = b.kind === 'chalk' ? 0.34 * (1 - k) : 1 - k * k; g.fillStyle = b.color;
         if (b.kind === 'confetti') { g.save(); g.translate(b.x, b.y); g.rotate(b.a); g.fillRect(-b.r, -b.r * 0.5 * Math.cos(b.a * 2), b.r * 2, b.r * Math.cos(b.a * 2)); g.restore(); }
         else { g.beginPath(); g.arc(b.x, b.y, Math.max(0.1, b.r), 0, 7); g.fill(); }
       }
       g.globalAlpha = 1;
-      id = bits.length ? requestAnimationFrame(frame) : 0;
+      id = bits.length ? requestAnimationFrame(frame) : 0; if (!id) last = 0;
     };
     kick = () => { if (!id) id = requestAnimationFrame(frame); };
     return () => { cancelAnimationFrame(id); removeEventListener('resize', size); kick = null; bits = []; };

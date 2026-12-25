@@ -5,11 +5,20 @@ import { EX, PATTERN_LABEL, TIERS, tierOf } from '../../data/exercises';
 import { planRequest, useApp } from '../../store/store';
 import type { Energy, Quest, SessionStep } from '../../types';
 import { PATTERNS } from '../../types';
-import { Btn, Chip, Segmented, Sheet, Sleeve, Slider, Toggle, fmtTime, plural, toast } from '../components/kit';
+import { Btn, Chip, Segmented, Sheet, Sleeve, Slider, Toggle, plural, toast } from '../components/kit';
 import { Behind, Mega, Pad, Still, useShot, type Shot } from '../stage';
 import { burst } from '../fx/particles';
 import { sfx } from '../fx/sound';
 import { buzz } from '../fx/haptics';
+
+const CSS = `
+.hm-line{min-height:92px;display:flex;flex-direction:column;justify-content:flex-end}
+.hm-say{font-size:clamp(31px,9vw,39px);line-height:.98}.hm-move{font-size:clamp(38px,11.4vw,50px);line-height:.95}
+.hm-today{margin-top:7px;font-weight:620;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hm-time{margin:14px 0 10px}
+.hm-min{right:var(--pad);top:calc(45.5dvh + 6px);font-size:30px;opacity:.95}
+@media (max-height:700px){.hm-line{min-height:62px}.hm-say{font-size:27px}.hm-move{font-size:34px}.hm-today{margin-top:4px;font-size:14.5px;-webkit-line-clamp:1}.hm-time{margin:8px 0 6px}.hm-min{display:none}}
+`;
 
 const POKES: Shot['pose'][] = ['flex', 'wave', 'cheer', 'proud', 'discus'];
 
@@ -36,6 +45,8 @@ export default function Home() {
   const work = useMemo(() => { const m = list.filter((x) => x.step.block === 'main' || x.step.block === 'finisher'); return m.length ? m : list; }, [list]);
   const trained = sessions.some((s) => game.dayKey(s.endedAt) === game.dayKey(now));
   const rest = plan.kind === 'recovery';
+  const names = work.slice(0, 2).map((x, i) => (i ? EX[x.step.exerciseId].name.toLowerCase() : EX[x.step.exerciseId].name)), more = work.length - names.length;
+  const today = names.length < 2 ? names.join('') : `${names.slice(0, more > 0 ? undefined : -1).join(', ')}${more > 0 ? ` and ${more} more` : ` and ${names.at(-1)}`}`;
 
   /* The statue runs a trailer of today's session: a moment of standing, then each move. */
   useEffect(() => {
@@ -46,13 +57,14 @@ export default function Home() {
   useEffect(() => { if (!poke) return; const t = setTimeout(() => setPoke(null), 2400); return () => clearTimeout(t); }, [poke]);
   const showing = active || poke ? undefined : work[beat];
   const ex = showing && EX[showing.step.exerciseId];
-  useShot({ pose: poke?.pose ?? ex?.anim ?? (rest ? 'rest' : trained ? 'proud' : 'stand'), rect: [0.03, 0.09, 0.97, 0.565], muscles: ex?.muscles, spin: true, yaw: poke?.pose === 'discus' ? 60 : rest && !ex ? 48 : undefined });
+  useShot({ pose: poke?.pose ?? ex?.anim ?? (rest ? 'rest' : trained ? 'proud' : 'stand'), rect: [0.03, 0.085, 0.97, 1 - (innerHeight < 700 ? 350 : 398) / innerHeight], muscles: ex?.muscles, spin: true, yaw: poke?.pose === 'discus' ? 60 : rest && !ex ? 48 : undefined });
 
   const scrub = (minutes: number) => { setPrefs({ minutes }); setPoke(null); };
   return (
     <>
+      <style>{CSS}</style>
       <main className="poster">
-        <Behind><Mega top={0.105} h={0.36} weight={560 + 340 * Math.min(1, prefs.minutes / 30)}>{prefs.minutes}</Mega></Behind>
+        <Behind><Mega top={0.105} h={0.35} weight={560 + 340 * Math.min(1, prefs.minutes / 30)}>{prefs.minutes}</Mega><span className="cast hm-min">min</span></Behind>
         <header className="row between" style={{ minHeight: 48 }}>
           <button type="button" className="cast" style={{ fontSize: 30, minHeight: 48 }} onClick={() => { sfx('tap'); setSheet('streak'); }} aria-label={`Streak ${plural(g.streak.current, 'day')}. Open details`}>
             {g.streak.current ? plural(g.streak.current, 'day') : 'Day one'}
@@ -70,10 +82,11 @@ export default function Home() {
           {incoming && !active && (
             <Btn block className="pop-c" style={{ marginBottom: 14, whiteSpace: 'normal' }} onClick={() => go({ name: 'dare' })}>{incoming.from} did {incoming.score} {EX[incoming.exerciseId]?.name.toLowerCase()}{EX[incoming.exerciseId]?.mode === 'hold' ? ' seconds' : 's'}. Your turn</Btn>
           )}
-          <div key={ex ? ex.id : 'line'} className="slidein" style={{ minHeight: 84, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
+          <div key={ex ? ex.id : 'line'} className="slidein hm-line">
             {ex && showing
-              ? <><p className="h3">{showing.sets > 1 ? `${showing.sets} sets of ` : ''}{showing.step.target}{showing.step.unit === 'sec' ? ' seconds' : ' reps'}{ex.unilateral ? ', each side' : ''}</p><h1 className="cast" style={{ fontSize: 'clamp(38px, 11.4vw, 50px)' }}>{ex.name}</h1></>
-              : <h1 className="cast" style={{ fontSize: 'clamp(31px, 9vw, 39px)', lineHeight: 0.98 }}>{active ? `You stopped at move ${Math.min(active.index + 1, active.plan.steps.length)} of ${active.plan.steps.length}` : game.openerLine(g, profile, sessions, now)}</h1>}
+              ? <><p className="h3">{showing.sets > 1 ? `${showing.sets} sets of ` : ''}{showing.step.target}{showing.step.unit === 'sec' ? ' seconds' : ' reps'}{ex.unilateral ? ', each side' : ''}</p><h1 className="cast hm-move">{ex.name}</h1></>
+              : <h1 className="cast hm-say">{active ? `You stopped at move ${Math.min(active.index + 1, active.plan.steps.length)} of ${active.plan.steps.length}` : game.openerLine(g, profile, sessions, now)}</h1>}
+            {!ex && !active && <p className="hm-today">{rest ? 'Easy today: ' : 'Today: '}{today}</p>}
           </div>
           {active ? (
             <div className="stack" style={{ marginTop: 20 }}>
@@ -82,12 +95,12 @@ export default function Home() {
             </div>
           ) : (
             <>
-              <div style={{ margin: '14px 0 10px' }}><Slider label="Minutes today" min={2} max={60} value={prefs.minutes} onChange={scrub} /></div>
+              <div className="hm-time"><Slider label="Minutes today" min={2} max={60} value={prefs.minutes} onChange={scrub} /></div>
               <Btn block size="lg" onClick={() => { sfx('go'); buzz('medium'); startSession(plan); }}>
                 {rest ? 'Start recovery' : trained ? 'Go again' : 'Start'}
               </Btn>
               <div className="row between" style={{ marginTop: 2 }}>
-                <Btn kind="bare" style={{ marginLeft: -14 }} onClick={() => setSheet('plan')}>{plural(list.length, 'move')}, {fmtTime(plan.estSeconds)}{g.boostUntil > now ? ', 2x XP' : ''}</Btn>
+                <Btn kind="bare" style={{ marginLeft: -14 }} onClick={() => setSheet('plan')}>{plural(list.length, 'move')}, {Math.max(1, Math.round(plan.estSeconds / 60))} min{g.boostUntil > now ? ', 2x XP' : ''}</Btn>
                 <Btn kind="bare" style={{ marginRight: -14 }} onClick={() => setSheet('adjust')}>{prefs.focus ? PATTERN_LABEL[prefs.focus] + ' day' : prefs.energy < 3 ? 'Tired today' : prefs.energy > 3 ? 'Fired up' : settings.quiet ? 'Quiet mode' : 'Adjust'}</Btn>
               </div>
             </>

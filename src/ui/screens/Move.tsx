@@ -10,6 +10,7 @@ import { reset, start, startSample, useOuting } from './move/session';
 import { Live } from './move/Live';
 import { Finish } from './move/Finish';
 import { CSS } from './move/style';
+import { FIT, useGap, within } from './move/gap';
 
 const KIND: Record<ActivityKind, string> = { walk: 'Walk', run: 'Run', cycle: 'Ride', hike: 'Hike' };
 const SAMPLES: [SimKind, string][] = [['walk', 'Walk'], ['run', 'Run'], ['cycle', 'Cycle'], ['car', 'Car'], ['bus', 'Bus'], ['shake', 'Shaking phone']];
@@ -32,27 +33,28 @@ export default function Move() {
   }, [moves]);
   const toggleGps = (v: boolean) => { setGps(v); try { localStorage.setItem('sf-gps', v ? '1' : '0'); } catch { /* private mode */ } };
   const over = o.phase === 'live' || o.phase === 'done', problem = o.phase === 'denied' || o.phase === 'nosensor';
-  useShot({ pose: 'walk', yaw: 58, pitch: 3, spin: true, rect: [0.03, 0.09, 0.97, 0.56] });
+  const gap = useGap('.mv-home', { top: 0.09, h: 0.47 }), big = today || week || 'GO';
+  useShot({ pose: 'walk', yaw: 58, pitch: 3, spin: true, rect: within(gap, 0, 0.99) });
 
   return (
     <>
-      <style>{CSS}</style>
-      <main className="poster">
-        <Behind>{!over && <Mega top={0.105} h={0.38}>{today}</Mega>}</Behind>
-        <header className="topline"><h1 className="cast" style={{ fontSize: 30 }}>Move</h1><span className="cast num" style={{ fontSize: 30 }}>{week} this week</span></header>
+      <style>{CSS + FIT}</style>
+      <main className="poster fit mv-home">
+        <Behind>{!over && <Mega top={gap.top + 0.015} h={gap.h * 0.84}>{big}</Mega>}</Behind>
+        <header className="topline"><h1 className="cast" style={{ fontSize: 30 }}>Move</h1><span className="cast num" style={{ fontSize: 30 }}>{today ? 'minutes today' : week ? 'minutes this week' : 'Fresh week'}</span></header>
         <Pad />
         <section className="stack" style={{ gap: 14 }}>
-          <h2 className="cast h1">{today >= 20 ? `${today} minutes today. Legs like that carry you far` : today > 0 ? `${today} minutes today. Got ten more?` : 'Put the phone in your pocket and go'}</h2>
-          <p>Walk, run, ride or hike. It feels the rhythm of your body, so sitting in a car counts for nothing.</p>
-          <Btn size="lg" block disabled={o.phase === 'starting'} onClick={() => void start({ heightCm, gps })}>{o.phase === 'starting' ? 'Feeling for the sensor' : 'Start'}</Btn>
+          <h2 className="cast h1">{today >= 20 ? 'Strong legs, strong heart. Go again?' : today > 0 ? 'Good start. Got ten more?' : 'Put the phone in your pocket and go'}</h2>
+          <p>Walk, run, ride or hike. It feels your body&rsquo;s own rhythm, so a car ride counts for nothing.</p>
+          <Btn size="lg" block aria-busy={o.phase === 'starting'} onClick={() => void start({ heightCm, gps })}>{o.phase === 'starting' ? 'Finding your rhythm sensor' : 'Start'}</Btn>
         </section>
       </main>
 
       <div className="after">
         <section className="stack">
-          <h2 className="cast h2">{week >= WEEK_GOAL ? `${week} minutes. Your heart got its week` : `${week} of ${WEEK_GOAL} minutes this week`}</h2>
+          <h2 className="cast h2">{week >= WEEK_GOAL ? `${week} minutes. Your heart got its week` : week ? `${week} of ${WEEK_GOAL} minutes this week` : `${WEEK_GOAL} minutes makes a strong week`}</h2>
           <Sleeve value={week / WEEK_GOAL} label="Active minutes this week" />
-          <p className="small dim">{WEEK_GOAL} minutes a week is what health guidelines ask for. Every short walk goes on it.</p>
+          <p className="small dim">That is what health guidelines ask for. Every short walk fills the bar.</p>
         </section>
         <section>
           <Toggle on={gps} onChange={toggleGps} title="Use GPS" detail={gps ? 'Better distance, plus climb on hikes' : 'Off. Distance is estimated from your steps'} />

@@ -66,7 +66,7 @@ function Body({ ex }: { ex: Exercise }) {
       <p className="small dim">Works your {Object.entries(ex.muscles).sort((a, b) => b[1]! - a[1]!).map(([m]) => MUSCLE_LABEL[m as keyof typeof MUSCLE_LABEL].toLowerCase()).join(', ')}.</p>
       <div className="row" style={{ alignItems: 'baseline' }}>
         <span className="cast num" style={{ fontSize: 84, lineHeight: 0.8 }}>{max}</span>
-        <span className="dim grow">{unit === 'sec' ? 'seconds' : max === 1 ? 'rep' : 'reps'}{side} is our guess for your best set right now</span>
+        <span className="dim grow">{unit === 'sec' ? 'seconds' : max === 1 ? 'rep' : 'reps'}{side}. Our guess for your best set today</span>
       </div>
       {missing.length > 0 && <p className="small dim">You need {missing.map((q) => GEAR[q]).join(' and ')} for this one.</p>}
       {sore ? (

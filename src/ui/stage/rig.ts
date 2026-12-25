@@ -47,14 +47,14 @@ const mirror = (v: V3, s: number): V3 => [v[0] * s, v[1], v[2]];
 /* ---- what a moment of movement looks like ---- */
 export interface Arm3 { /** wrist */ w: V3; /** where the elbow points */ p: V3; /** hand direction and palm normal, used when planted */ d: V3; n: V3; /** 0 hanging free, 1 planted */ g: number; /** 0 flat, 1 fist */ c: number }
 export interface Leg3 { a: V3; p: V3; f: V3; u: V3; /** toe bend, radians */ t: number }
-export interface Moment { hip: V3; q: [Q, Q, Q, Q, Q]; arm: [Arm3, Arm3]; leg: [Leg3, Leg3] }
+export interface Moment { hip: V3; q: [Q, Q, Q, Q, Q]; arm: [Arm3, Arm3]; leg: [Leg3, Leg3]; /** 1 = shoulder blades pulled down */ scap?: number }
 
 export function blend(a: Moment, b: Moment, k: number): Moment {
   if (k <= 0) return a; if (k >= 1) return b;
   const n = (x: number, y: number) => x + (y - x) * k, v = (x: V3, y: V3): V3 => [n(x[0], y[0]), n(x[1], y[1]), n(x[2], y[2])];
   const dir = (x: V3, y: V3): V3 => { const m = v(x, y); return Math.hypot(...m) < 0.05 ? y : norm(m); };
   return {
-    hip: v(a.hip, b.hip), q: a.q.map((x, i) => qmix(x, b.q[i]!, k)) as Moment['q'],
+    scap: n(a.scap ?? 0, b.scap ?? 0), hip: v(a.hip, b.hip), q: a.q.map((x, i) => qmix(x, b.q[i]!, k)) as Moment['q'],
     arm: a.arm.map((x, i) => { const y = b.arm[i]!; return { w: v(x.w, y.w), p: dir(x.p, y.p), d: dir(x.d, y.d), n: dir(x.n, y.n), g: n(x.g, y.g), c: n(x.c, y.c) }; }) as Moment['arm'],
     leg: a.leg.map((x, i) => { const y = b.leg[i]!; return { a: v(x.a, y.a), p: dir(x.p, y.p), f: dir(x.f, y.f), u: dir(x.u, y.u), t: n(x.t, y.t) }; }) as Moment['leg'],
   };
@@ -82,8 +82,8 @@ export const HINTS: Partial<Record<AnimKey, Hint>> = {
   bridge: { hand: 'floor', hw: 0.27, aw: 0.12, yaw: 66, pitch: 12 }, bridgeSingle: { hand: 'floor', hw: 0.27, aw: 0.1, yaw: 66, pitch: 12 },
   deadBug: { hw: 0.185, yaw: 64, pitch: 14 }, crunch: { hw: 0.05, ew: 75, yaw: 60, pitch: 12 }, hollow: { hw: 0.12, yaw: 66, pitch: 12 }, legRaise: { hand: 'floor', hw: 0.2, aw: 0.05, yaw: 66, pitch: 12 },
   lSit: { hand: 'floor', hw: 0.23, ew: 4, aw: 0.05, yaw: 54 }, dragonFlag: { hand: 'fist', hw: 0.12, aw: 0.05, yaw: 66 }, plank: { hand: 'floor', hw: 0.19, ew: 0, aw: 0.075, yaw: 62, pitch: 9 },
-  superman: { hw: 0.17, yaw: 62, pitch: 12 }, proneY: { hw: 0.42, yaw: 40, pitch: 22 }, birdDog: { hand: 'floor', hw: 0.185, yaw: 58, pitch: 10 }, catCow: { hand: 'floor', hw: 0.185, yaw: 70, pitch: 8 }, childPose: { hand: 'floor', hw: 0.17, yaw: 58, pitch: 14 },
-  sidePlank: { yaw: 166, pitch: 8 }, openBook: { hw: 0.2, yaw: 40, pitch: 26 }, chinTuck: { hw: 0.27, yaw: 74 }, hipFlexor: { hw: 0.1, yaw: 62 }, thoracicExt: { hw: 0.07, ew: 60, yaw: 58 }, calfRaise: { hw: 0.27, yaw: 118 }, wallAngel: { yaw: 14 }, chestStretch: { yaw: 30 },
+  superman: { hw: 0.17, yaw: 62, pitch: 12 }, proneY: { hw: 0.42, yaw: 112, pitch: 24 }, birdDog: { hand: 'floor', hw: 0.185, yaw: 58, pitch: 10 }, catCow: { hand: 'floor', hw: 0.185, yaw: 70, pitch: 8 }, childPose: { hand: 'floor', hw: 0.17, yaw: 58, pitch: 14 },
+  sidePlank: { yaw: 166, pitch: 8 }, openBook: { yaw: 158, pitch: 30 }, chinTuck: { hw: 0.27, yaw: 74 }, hipFlexor: { hw: 0.1, yaw: 62 }, thoracicExt: { hw: 0.07, ew: 60, yaw: 58 }, calfRaise: { hw: 0.27, yaw: 118 }, wallAngel: { yaw: 14 }, chestStretch: { yaw: 30 },
 };
 
 const S2 = (ang: number): V3 => [0, Math.sin(ang * R), Math.cos(ang * R)];
@@ -124,7 +124,7 @@ export function exercise(anim: AnimKey, phase: number): Moment {
     const slide = Math.hypot(p.head[0] - p.chest[0], p.head[1] - p.chest[1]) > 0.2 && anim === 'chinTuck' ? Math.asin(clamp((p.head[0] - p.chest[0]) / 0.22, -0.6, 0.6)) / R : 0;
     if (slide) { nec = rx(90 - slide * 1.1); hea = rx(92); }
   } else {
-    hip = [p.hip[0], p.hip[1], 0];
+    hip = [p.hip[0] * (anim === 'archerPullup' ? 1.35 : 1), p.hip[1], 0];
     const r = axis(Zv, (p.torso - 90) * R), lean = anim === 'cossack' ? 24 : anim === 'skater' ? 34 : anim === 'chestStretch' ? 4 : 0;
     pel = qmul(r, axis(X, lean * 0.7 * R)); spi = qmul(r, axis(X, lean * R)); che = spi; nec = qmul(r, axis(X, lean * 0.3 * R)); hea = nec;
     if (lean) hip = [hip[0], hip[1], -0.18 * Math.sin(lean * R) * 1.6];
@@ -167,6 +167,10 @@ export function exercise(anim: AnimKey, phase: number): Moment {
     if (drop > 0) hip = [hip[0], hip[1] - drop, hip[2]];
   } else if (hasBar) hip = [hip[0], hip[1] - 0.075, hip[2]];
 
+  const scap = anim === 'scapPull' ? 0.5 - 0.5 * Math.cos(phase * Math.PI * 2) : 0;
+  if (anim === 'chinup') hip = [hip[0], hip[1] + 0.125 * clamp((p.hip[1] - 1.55) / 0.5), hip[2]];
+  if (anim === 'hang' || anim === 'scapPull' || anim === 'hangingLegRaise') hip = straighten({ hip, q: [pel, spi, che, nec, hea], arm, leg: STILL, scap });
+  if (anim === 'crunch') return crunch(p, hip, arm);
   const leg = ([0, 1] as const).map((i): Leg3 => {
     const s = i === 0 ? 1 : -1, v = side ? (i === 0 ? p.legL : p.legR) : (i === 0 ? p.legR : p.legL);
     const dx = v.a[0] - v.h[0], dy = v.a[1] - v.h[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
@@ -186,7 +190,38 @@ export function exercise(anim: AnimKey, phase: number): Moment {
     const ft = plantFoot([v.a[0], v.a[1], hang ? -0.05 : back], f, u);
     return { a: ft.a, p: norm([s * (anim === 'cossack' ? 0.7 : 0.35), 0.1, 1]), f, u, t: ft.t };
   }) as Moment['leg'];
-  return { hip, q: [pel, spi, che, nec, hea], arm, leg };
+  /* the lifted hand touches the opposite shoulder */
+  if (anim === 'shoulderTap') for (const i of [0, 1] as const) {
+    const far = i ? 1 : -1, tho = add(add(hip, rot(pel, sub(J.lumbar, J.hip))), rot(spi, sub(J.thorax, J.lumbar))), to = add(tho, rot(che, add(sub(mirror(J.shoulder, far), J.thorax), [-far * 0.03, -0.035, 0.085])));
+    const k = clamp((arm[i].w[1] - 0.06) / 0.2); if (k > 0) arm[i] = { ...arm[i], w: add(arm[i].w, mul(sub(to, arm[i].w), k)), p: norm([-far * 0.5, -1, 0.1]), d: norm(rot(che, [far, 0.35, 0])), n: norm(rot(che, [0, 0, -1])), g: k, c: 0.12 };
+  }
+  /* grip the edge of the table: wrists outside, fingers over the top */
+  if (anim === 'rowTable') for (const i of [0, 1] as const) arm[i] = { ...arm[i], w: [(i ? -1 : 1) * 0.24, 0.72, 0.235], d: norm([0, 1, -0.3]), n: [0, 0, -1], g: 1, c: 0.95 };
+  if (anim === 'pushupOneArm') {
+    /* the free hand rests on the small of the back */
+    const at = add(hip, rot(pel, [-0.05, 0.13, -0.115]));
+    arm[1] = { w: at, p: norm([-1, 0.35, 0.1]), d: norm(rot(pel, [1, 0.25, -0.1])), n: norm(rot(pel, [0, 0, -1])), g: 1, c: 0.25 };
+  }
+  return { hip, q: [pel, spi, che, nec, hea], arm, leg, scap };
+}
+const STILL: Moment['leg'] = [{ a: [0.1, 1, 0], p: Zv, f: Zv, u: Yv, t: 0 }, { a: [-0.1, 1, 0], p: Zv, f: Zv, u: Yv, t: 0 }];
+
+/** Lowers or lifts a hanging body until the elbows are straight. */
+function straighten(m: Moment): V3 {
+  let lo = m.hip[1] - 0.35, hi = m.hip[1] + 0.25; const buf = new Float32Array(NB * 8), full = LEN.upper + LEN.fore - 0.004;
+  for (let i = 0; i < 9; i++) {
+    const y = (lo + hi) / 2, j = solveBones({ ...m, hip: [m.hip[0], y, m.hip[2]] }, buf).joints, sh = j[5]!, w = m.arm[0].w;
+    if (Math.hypot(...sub(sh, w)) > full) lo = y; else hi = y;
+  }
+  return [m.hip[0], (lo + hi) / 2, m.hip[2]];
+}
+
+/** Curl-up: the lower back stays down, only the ribs and shoulders lift, fingertips by the ears. */
+function crunch(p: Pose, _hip: V3, arm: Moment['arm']): Moment {
+  const up = clamp((180 - p.torso) / 45), pel = rx(180), spi = rx(180 - 12 * up), che = rx(180 - 36 * up), nec = rx(180 - 46 * up), hea = rx(180 - 40 * up), hip: V3 = [0, 0.115, 0];
+  const lum = add(hip, rot(pel, sub(J.lumbar, J.hip))), tho = add(lum, rot(spi, sub(J.thorax, J.lumbar))), nk = add(tho, rot(che, sub(J.neck, J.thorax))), sk = add(nk, rot(nec, sub(J.skull, J.neck)));
+  const a = ([1, -1] as const).map((s, i) => ({ ...arm[i]!, w: add(sk, rot(hea, [s * 0.145, 0.045, -0.035])), p: norm(rot(che, [s, 0.35, 0.12])), d: norm(rot(hea, [-s * 0.55, 0.75, -0.25])), n: norm(rot(hea, [-s, -0.2, 0.25])), g: 0.9, c: 0.3 })) as Moment['arm'];
+  return { hip, q: [pel, spi, che, nec, hea], arm: a, leg: ([1, -1] as const).map((s) => ({ a: [s * 0.13, 0.068, 0.47] as V3, p: norm([s * 0.08, 1, 0.2]), f: norm([s * 0.12, 0, 1]), u: Yv, t: 0 })) as Moment['leg'] };
 }
 
 const armFree = (w: V3, p: V3, c = 0.34, d: V3 = [0, -1, 0], n: V3 = [0, 0, 1], g = 0): Arm3 => ({ w, p: norm(p), d: norm(d), n: norm(n), g, c });
@@ -202,6 +237,16 @@ const SPECIAL: Partial<Record<AnimKey, (ph: number, p: Pose) => Moment>> = {
       hip, q: [body, body, body, body, body],
       arm: [armFree(add(ch, mul(up, 0.735)), [0, 0, 1], 0.1, [0, 1, 0], [0, 0, -1], 0.2), { ...armFree([lo[0] + 0.01, 0.045, lo[2] - 0.262], [0, -1, 0.35], 0.1), d: [0, 0, -1], n: [0, -1, 0], g: 1 }],
       leg: [{ a: [-0.72, 0.165, -0.02], p: [0, 0, -1], f: norm([0.1, 0.12, -1]), u: ax, t: 0 }, { a: [-0.74, 0.055, -0.03], p: [0, 0, -1], f: norm([0.1, 0.02, -1]), u: ax, t: 0 }],
+    };
+  },
+  /** Lying on the right side, knees stacked; the top arm opens like a book and the chest follows it. */
+  openBook(ph) {
+    const c = ph % 1, e = (x: number) => x * x * (3 - 2 * x), k = c < 0.42 ? e(c / 0.42) : c < 0.62 ? 1 : c < 0.95 ? 1 - e((c - 0.62) / 0.33) : 0;
+    const side = frame(Yv, X, X, Yv), turn = (deg: number): Q => qmul(axis(X, deg * k * R), side), hip: V3 = [-0.35, 0.165, 0], ch: V3 = [0.10, 0.175, 0.02 * k], fi = (4 + 160 * k) * R;
+    return {
+      hip, q: [side, turn(26), turn(58), turn(66), turn(74)],
+      arm: [armFree(add(ch, [0.03, 0.17 * Math.cos(58 * k * R) + 0.55 * Math.sin(fi) - 0.10 * k, 0.16 * Math.sin(58 * k * R) - 0.55 * Math.cos(fi)]), [-1, 0.2, 0.2], 0.08, [0, Math.sin(fi), -Math.cos(fi)], [0, -Math.cos(fi), -Math.sin(fi)], 0.8), { ...armFree([0.14, 0.045, -0.60], [-1, 0.1, 0], 0.08), d: [0, 0, -1], n: [0, 1, 0], g: 0.9 }],
+      leg: ([1, -1] as const).map((s) => ({ a: [-0.77, s > 0 ? 0.245 : 0.068, -0.40] as V3, p: norm([0.55, 0, -1]), f: norm([-0.25, 0, -1]), u: X, t: 0 })) as Moment['leg'],
     };
   },
   pushupArcher(ph) {
@@ -290,7 +335,7 @@ export function solveBones(m: Moment, out = new Float32Array(NB * 8)): Solved {
     /* shoulder girdle follows the arm */
     const clav = add(tho, rot(che, sub(cl0, J.thorax))), sh1 = add(tho, rot(che, sub(sh0, J.thorax)));
     const inv: Q = [-che[0], -che[1], -che[2], che[3]], reach = rot(inv, norm(sub(a.w, sh1))), far = clamp((Math.hypot(...sub(a.w, sh1)) - 0.2) / 0.3);
-    const lift = clamp((reach[1] + 0.25) * 0.36, 0, 0.44) * (0.45 + 0.55 * far), fwd = clamp(reach[2] * 0.26, -0.18, 0.26) * far;
+    const lift = clamp((reach[1] + 0.25) * 0.36, 0, 0.44) * (0.45 + 0.55 * far) * (1 - 0.9 * (m.scap ?? 0)), fwd = clamp(reach[2] * 0.26, -0.18, 0.26) * far;
     const cq = qmul(che, qmul(axis(Zv, lift * S.s), axis(Yv, -fwd * S.s)));
     const sh = add(clav, rot(cq, sub(sh0, cl0)));
     set(B.clav + o, cq, cl0, clav);
@@ -314,5 +359,6 @@ export function solveBones(m: Moment, out = new Float32Array(NB * 8)): Solved {
     const toe = add(g.end, rot(qft, sub(mirror(J.toe, S.s), mirror(J.ankle, S.s)))); set(B.toe + o, qmul(qft, axis(X, -l.t)), mirror(J.toe, S.s), toe);
     joints.push(sh, k.mid, k.end, add(k.end, rot(qh, mul(S.f, 0.12))), g.mid, g.end, toe); hands.push(add(k.end, rot(qh, mul(S.f, 0.085)))); feet.push(g.end);
   }
+  joints.push(add(m.hip, rot(pel, [0, -0.03, -0.15])), add(tho, rot(che, [0, 0.12, -0.13])), add(sk, rot(hea, [0, 0.12, -0.11])));
   return { dq: out, joints, hands: hands as [V3, V3], feet: feet as [V3, V3], head: joints[3]! };
 }

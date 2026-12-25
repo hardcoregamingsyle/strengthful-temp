@@ -91,7 +91,7 @@ export function Mega({ children, top = 0.16, h = 0.4, weight = 900, fill = 0.95,
       const size = Math.min(200 * box.width * fill / w, box.height * h / 0.70), sy = Math.min(1.42, Math.max(1, (box.height * h) / (size * 0.70)));
       el.style.fontSize = `${size}px`; el.style.top = `${box.height * top}px`; el.style.transform = `scaleY(${sy})`;
     };
-    fit(); void document.fonts?.ready.then(fit); addEventListener('resize', fit); return () => removeEventListener('resize', fit);
+    fit(); void document.fonts?.ready.then(fit); void document.fonts?.load('900 40px Archivo').then(fit); addEventListener('resize', fit); return () => removeEventListener('resize', fit);
   }, [text.length, top, h, fill, text.length > 2 ? text : 0]);
   return <div ref={ref} key={k} className="mega" style={{ fontWeight: weight, ...style }}>{text}</div>;
 }

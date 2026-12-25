@@ -8,7 +8,20 @@ export const WK_CSS = `
 .wk-segs i.now { background: var(--big); flex-grow: 4; }
 .wk-name { overflow-wrap: anywhere; font-size: clamp(44px, 13.6vw, 60px); }
 .wk-tap { position: relative; flex: 1; min-height: 0; width: 100%; margin: 0; touch-action: manipulation; border-radius: 0; }
-.wk-spot { position: absolute; left: 50%; top: 42%; width: 2px; height: 2px; }
+.wk-spot { position: absolute; width: 2px; height: 2px; }
+
+/* a rep you can feel: the number lands, a ring leaves your finger, the room fills */
+.behind > .wk-flood { left: 0; right: 0; top: 0; height: 150%; background: rgb(var(--i) / .15); box-shadow: 0 -5px 0 rgb(var(--i) / .3); }
+.wk-land { animation: wkland .34s cubic-bezier(.2, 1.5, .4, 1) both; }
+.wk-slam { animation: wkslam .5s cubic-bezier(.2, 1.5, .4, 1) both; }
+@keyframes wkland { from { scale: .93; } 45% { scale: 1.03; } to { scale: 1; } }
+@keyframes wkslam { from { scale: 1.28; opacity: .3; } 40% { scale: .95; opacity: 1; } 70% { scale: 1.03; } to { scale: 1; } }
+.wk-ring { position: absolute; translate: -50% -50%; border-radius: 50%; border: 14px solid var(--big); pointer-events: none; animation: wkring .6s var(--ease) both; }
+@keyframes wkring { from { scale: .12; opacity: .95; } to { scale: 1; opacity: 0; border-width: 2px; } }
+.wk-hint { position: absolute; left: 50%; bottom: 8%; width: 74px; height: 74px; margin-left: -37px; border-radius: 50%; border: 4px solid var(--ink); pointer-events: none; animation: wkhint 1.7s var(--ease) infinite; }
+@keyframes wkhint { from { scale: .5; opacity: 0; } 35% { opacity: .9; } to { scale: 1.25; opacity: 0; } }
+.wk-flash { position: absolute; inset: 0; z-index: 6; pointer-events: none; animation: wkflash .55s ease-out both; }
+@keyframes wkflash { to { opacity: 0; } }
 
 /* camera coach: the picture is the studio here, so controls sit on ink */
 .wk-cam { background: #0c0a09; color: #fff; --ink: #fff; --i: 255 255 255; --on: #14100e; --dim: rgb(255 255 255 / .84); --wash: rgb(255 255 255 / .2); --pop: #FFD23F; }

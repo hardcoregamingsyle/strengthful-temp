@@ -24,7 +24,7 @@ export function HoldStop({ onDone }: { onDone: () => void }) {
         <circle className="mv-ring" cx="50" cy="50" r="45" fill="none" stroke="var(--pop)" strokeWidth="10" strokeDasharray="283" transform="rotate(-90 50 50)" />
         <rect x="35" y="35" width="30" height="30" rx="4" fill="var(--on)" />
       </svg>
-      <span className="small">Hold to stop</span>
+      <span className="small">{on ? 'Keep holding' : 'Hold to stop'}</span>
     </button>
   );
 }
