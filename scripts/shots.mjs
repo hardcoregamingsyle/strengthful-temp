@@ -1,5 +1,16 @@
 // node scripts/shots.mjs <out.png> <base> name=query[@full|@wait:ms|@w:340|@do:js] ...   many screens in one browser, laid side by side in one picture
 import { chromium } from 'playwright-core';
+import { mkdirSync as slotMk, rmdirSync as slotRm, statSync as slotStat } from 'node:fs';
+
+/* several runs can be asked for at once: two at a time keep the computer usable */
+let slot; slotMk('shots', { recursive: true });
+for (let t = 0; !slot && t < 300; t++) {
+  for (const d of ['shots/.slot0', 'shots/.slot1']) {
+    try { slotMk(d); slot = d; break; } catch { try { if (Date.now() - slotStat(d).mtimeMs > 60000) slotRm(d); } catch { /* another run took it */ } }
+  }
+  if (!slot) await new Promise((r) => setTimeout(r, 300));
+}
+process.on('exit', () => { try { slotRm(slot); } catch { /* already gone */ } });
 const [out, base, ...jobs] = process.argv.slice(2);
 const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 const shots = [];

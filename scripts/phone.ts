@@ -1,16 +1,16 @@
 /** Drives the installed Android app through its WebView: plugins, background motion recording, camera. */
 import { execSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { chromium } from 'playwright-core';
+import { _android } from 'playwright-core';
 
 const sh = (c: string) => execSync(c, { encoding: 'utf8' }).trim();
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const out: Record<string, unknown> = {};
 
-const pid = sh('adb shell pidof com.strengthful.app');
-sh(`adb forward tcp:9333 localabstract:webview_devtools_remote_${pid}`);
-const b = await chromium.connectOverCDP('http://127.0.0.1:9333');
-const page = b.contexts()[0].pages()[0];
+// Android's WebView has no browser contexts, so it needs Playwright's Android driver
+const [device] = await _android.devices();
+const view = await device.webView({ pkg: 'com.strengthful.app' }, { timeout: 60000 });
+const page = await view.page();
 out.title = await page.title();
 out.text = (await page.evaluate(() => document.body.innerText)).slice(0, 200);
 out.secure = await page.evaluate(() => isSecureContext);
@@ -36,6 +36,6 @@ out.camera = await page.evaluate(async () => { try { const s = await navigator.m
 sh('adb exec-out screencap -p > phone/2-after.png');
 writeFileSync('phone/result.json', JSON.stringify(out, null, 2));
 console.log(JSON.stringify(out, null, 2));
-await b.close();
+await device.close();
 const ok = out.secure === true && (out.samplesWithScreenOff as number) > 200 && !String(out.camera).startsWith('failed');
 if (!ok) { console.error('phone check failed'); process.exit(1); }

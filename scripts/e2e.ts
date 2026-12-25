@@ -76,8 +76,8 @@ for (let i = 0; i < 40 && (await store(p, 's.route.name')) === 'rewards'; i++) {
   await p.waitForTimeout(450); if (i === 6) await shot(p, 'rewards');
 }
 check((await store(p, 's.route.name')) === 'home', 'rewards lead back home');
-check((await store(p, 's.game.streak.current')) >= 1, 'the streak started');
-check((await store(p, 's.game.xp')) > 40, 'XP was banked');
+check(Number(await store(p, 's.game.streak.current')) >= 1, 'the streak started');
+check(Number(await store(p, 's.game.xp')) > 40, 'XP was banked');
 await p.waitForTimeout(600); await shot(p, 'home-after');
 
 /* 2. Every main screen opens */

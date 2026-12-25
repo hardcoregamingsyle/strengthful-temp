@@ -66,10 +66,10 @@ void regions() {
   float wy = p.y + (vn(p * 22.0) - 0.5) * 0.22; float cut = mix(-0.25, 2.05, uWipe);
   side_ = step(wy, cut); edge_ = smoothstep(0.05, 0.0, abs(wy - cut)) * step(0.001, uWipe) * step(uWipe, 0.999);
   mat_ = mix(uMat[0], uMat[1], side_);
-  float shorts = step(x, 0.3) * step(0.6535 - 0.10 * (x - 0.11), p.y) * step(p.y, 0.9925 + 0.10 * p.z);
-  float shoe = step(x, 0.3) * step(p.y, 0.1195 + 0.25 * (p.z + 0.012));
+  float shorts = step(x, 0.3) * step(0.6590 - 0.10 * (x - 0.11), p.y) * step(p.y, 0.9895 + 0.10 * p.z);
+  float shoe = step(x, 0.3) * step(p.y, 0.1150 + 0.25 * (p.z + 0.012));
   sole_ = shoe * step(p.y, 0.0275 + 0.012 * smoothstep(0.10, 0.18, p.z));
-  float band = step(1.6, p.y) * step(abs((p.y - 1.683) * 0.97 - (p.z + 0.016) * 0.24), 0.0142);
+  float band = step(1.6, p.y) * step(abs((p.y - 1.683) * 0.97 - (p.z + 0.016) * 0.24), 0.0112);
   vec3 q = (vec3(x, p.y, p.z) - vec3(0.0, 1.666, -0.020)) / vec3(0.0835, 0.092, 0.1005);
   hair_ = step(1.55, p.y) * step((p.z - 0.050) * 0.80 - (p.y - 1.708) * 0.60, 0.001) * step((1.592 - p.y) + max(0.0, p.z + 0.02) * 0.95, 0.001) * step(length(q), 1.045) * (1.0 - band);
   float top = uTop * step(0.98, p.y) * step(x, 0.156 + 0.02 * smoothstep(1.30, 1.18, p.y)) * step(p.y, 1.415 - 0.5 * smoothstep(0.055, 0.0, x) * 0.16 - max(0.0, p.z) * 0.25);
@@ -80,7 +80,7 @@ float relief(vec3 p) {
   float cloth = kit_ * (1.0 - 0.0);
   float dents = (vn(p * 34.0) * 0.6 + vn(p * 71.0 + 4.0) * 0.4) * 0.0030 * mat_.z * (1.0 - cloth);
   float grit = vn(p * 420.0) * 0.00028 * (0.35 + mat_.w) * (1.0 - cloth);
-  float strands = sin((p.x * 1.4 + vn(p * 38.0) * 0.045 + p.z * 0.25) * 620.0) * 0.00030 * hair_;
+  float strands = sin((p.x * 1.2 + vn(p * 30.0) * 0.05 + p.z * 0.2) * 330.0) * 0.00042 * hair_;
   float weave = (sin(p.y * 1500.0) * sin((p.x + p.z) * 1500.0)) * 0.00007 * cloth;
   return dents + grit + strands + weave;
 }

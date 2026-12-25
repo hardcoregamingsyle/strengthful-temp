@@ -4,6 +4,7 @@ import type { Tier } from '../../types';
 import { DemoFigure } from '../figure';
 import { isStatue } from './rig';
 import type { Shot, Stage } from './stage';
+import { WORLDS } from './worlds';
 export type { Shot } from './stage';
 export { WORLDS, WORLD_ORDER } from './worlds';
 
@@ -30,7 +31,7 @@ let look: Look = { tier: 'white', carve: 1, posture: 1, top: false }, dressed = 
 /** Material, muscle definition and posture of the statue. A new material sweeps up the body. */
 export function dress(next: Look) {
   look = next; const tier = borrowed ?? next.tier, change = dressed && tier !== shown; shown = tier; dressed = true;
-  document.documentElement.dataset.tier = tier;
+  document.documentElement.dataset.tier = tier; document.querySelector('meta[name=theme-color]')?.setAttribute('content', WORLDS[tier].bg);
   whenReady((s) => { s.carve = borrowed ? 1 : look.carve; s.posture = look.posture; s.setWardrobe(look.top, look.kit ?? null, look.paint ?? null); s.setTier(tier, change); });
 }
 /** Show another material for a moment (rank-ups, the opening). null gives the person their own back. */

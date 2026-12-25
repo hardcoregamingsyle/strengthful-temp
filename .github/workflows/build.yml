@@ -44,7 +44,7 @@ jobs:
       - run: npm run wasm && npx vite build
       - name: Start app and sign-in emulator
         run: |
-          npx vite preview --port 4173 --strictPort > preview.log 2>&1 &
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort > preview.log 2>&1 &
           npx --yes firebase-tools@latest emulators:start --only auth --project demo-strengthful > emulator.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:9099 > /dev/null && curl -sf http://127.0.0.1:4173 > /dev/null && break; sleep 2; done
       - run: npx tsx scripts/e2e.ts
