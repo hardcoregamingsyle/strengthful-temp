@@ -59,6 +59,14 @@ export async function applyDevRoute() {
   const s = useApp.getState();
   if (dev === 'ladder') { s.go({ name: 'ladder', pattern: (q.get('pattern') as Pattern) ?? 'push' }); return; }
   if (dev === 'dare' && q.get('incoming')) s.receiveDare({ from: 'Maya', exerciseId: 'pushup', score: 23, form: 91, t: Date.now() - DAY });
+  if (dev === 'single') {
+    const e = EX[q.get('ex') ?? 'pushup'], n = Number(q.get('n') ?? 5);
+    s.startSession({
+      id: uid(), createdAt: Date.now(), title: 'One set', kind: 'micro', minutes: 2, estSeconds: 60, focus: [e.pattern], why: ['Test set'],
+      steps: [{ id: uid(), exerciseId: e.id, block: 'main', target: n, unit: e.mode === 'hold' ? 'sec' : 'reps', setIndex: 0, setCount: 1, restSec: 0, predictedMax: n + 3, features: engine.defaultFeatures(), reason: 'Test set' }],
+    });
+    return;
+  }
   if (dev === 'workout') { const plan = s.makePlan(); if (plan) s.startSession(plan); return; }
   if (dev === 'rewards') {
     const plan = s.makePlan()!; s.startSession(plan);

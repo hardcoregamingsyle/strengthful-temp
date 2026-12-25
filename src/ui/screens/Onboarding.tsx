@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
-import type { Equipment, Goal, SoreSpot } from '../../types';
+import type { Equipment, Goal, Muscle, SoreSpot } from '../../types';
 import { EX } from '../../data/exercises';
 import { Btn, Chip, Choice, Slider, Stepper } from '../components/kit';
-import { DemoFigure } from '../figure';
+import { Behind, Mega, WORLD_ORDER, borrow } from '../stage';
+import { useAuth } from '../../auth/auth';
 import { sfx, unlockAudio } from '../fx/sound';
 import { buzz } from '../fx/haptics';
 import { useDraft, type Draft } from './onboarding/draft';
@@ -16,6 +17,9 @@ const SORE: [SoreSpot, string][] = [['knee', 'Knee'], ['shoulder', 'Shoulder'], 
 const EXPERIENCE = ['Never really trained', 'Tried it a few times', 'Train now and then', 'Train most weeks', 'Train hard every week'];
 const ANCHORS = ['wake up', 'brush my teeth', 'get home', 'finish homework', 'finish work', 'have dinner'];
 const WHYS = ['I want to feel strong', 'I want to look more athletic', 'I want to stand up straight', 'I want to be better at my sport', 'I want more energy', 'I want to prove I can'];
+
+/** what the statue paints when a spot hurts, and the side it turns to show it */
+const SPOT: Record<SoreSpot, [Muscle, number]> = { knee: ['quads', 20], shoulder: ['shoulders', 35], wrist: ['forearms', 25], elbow: ['forearms', 60], lowerBack: ['lowerBack', 160], neck: ['neck', 30], ankle: ['calves', 140] };
 
 const clock = (h: number) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
 const flip = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -57,8 +61,8 @@ function Test({ id, d, set, next, done, total, back }: Nav & { id: keyof typeof 
     );
   }
   return (
-    <Frame done={done} total={total} back={id === 'pushups' ? () => set({ pushupKind: null }) : back} title={id === 'pushups' ? exercise.name + 's' : t.title} sub={t.sub} footer={test.footer}>
-      <div className="ob-figure" style={{ minHeight: 160, maxHeight: 250 }}><DemoFigure anim={exercise.anim} title={`${exercise.name} demo`} /></div>
+    <Frame done={done} total={total} back={id === 'pushups' ? () => set({ pushupKind: null }) : back} title={id === 'pushups' ? exercise.name + 's' : t.title} sub={t.sub} footer={test.footer}
+      scene={{ pose: exercise.anim, muscles: exercise.muscles, spin: true, rect: [0.04, 0.09, 0.96, test.body ? 0.42 : 0.55] }}>
       {test.body}
     </Frame>
   );
@@ -66,14 +70,22 @@ function Test({ id, d, set, next, done, total, back }: Nav & { id: keyof typeof 
 
 export default function Onboarding() {
   const [d, set] = useDraft();
+  const status = useAuth((s) => s.status);
   const steps = stepsFor(d);
   const i = Math.max(0, steps.indexOf(d.step));
   const step = steps[i];
   useEffect(() => { window.scrollTo(0, 0); }, [step]);
 
+  /* The opening shows the whole journey: clay, plaster, stone, bronze, steel, gold, one sweep after another. */
+  useEffect(() => {
+    if (step !== 'welcome') return;
+    let n = 0; const t = setInterval(() => { n = (n + 1) % WORLD_ORDER.length; borrow(n ? WORLD_ORDER[n]! : null); }, 2700);
+    return () => { clearInterval(t); borrow(null); };
+  }, [step]);
+
   const next = () => { sfx('clank', i); buzz('medium'); set({ step: steps[i + 1] }); };
   const back = i > 0 ? () => set({ step: steps[i - 1] }) : undefined;
-  // Two plates are on the bar before the first answer.
+  // The bar never starts empty: two steps are already filled in.
   const total = steps.length + 1, done = i + 2;
   const nav: Nav = { d, set, next, back, done, total };
   const go = (label = 'Continue', disabled = false) => <Btn size="lg" block silent disabled={disabled} onClick={next}>{label}</Btn>;
@@ -82,22 +94,24 @@ export default function Onboarding() {
   switch (step) {
     case 'welcome':
       return (
-        <Frame {...frame} footer={<Btn size="lg" block silent onClick={() => { unlockAudio(); next(); }}>Start</Btn>}>
-          <h1 className="cast ob-big">From 0 to MAX.</h1>
-          <p className="h3 dim">15 minutes a day, a coach that sees your form, a plan that changes with your day.</p>
-          <div className="ob-figure"><DemoFigure anim="pushup" title="A figure doing push-ups" /></div>
+        <Frame {...frame} scene={{ pose: 'flex', yaw: 12, spin: true, rect: [0.02, 0.10, 0.98, 0.64] }} title={<>You start as clay.<br />You end as gold.</>} sub="15 minutes a day, a coach that sees your form, a plan that bends to your day."
+          footer={<>
+            <Btn size="lg" block silent onClick={() => { unlockAudio(); next(); }}>Start</Btn>
+            {status !== 'off' && <Btn kind="bare" onClick={() => useAuth.getState().ask(true)}>I already have an account</Btn>}
+          </>}>
+          <Behind><Mega top={0.12} h={0.46}>0</Mega></Behind>
         </Frame>
       );
     case 'name':
       return (
-        <Frame {...frame} title="What should I call you?" footer={go('Continue', !d.name.trim())}>
+        <Frame {...frame} scene={{ pose: 'wave', yaw: 8, rect: [0.04, 0.09, 0.96, 0.60] }} title="What should I call you?" footer={go('Continue', !d.name.trim())}>
           <input className="field" aria-label="Your name" placeholder="Your name" autoFocus maxLength={30} autoComplete="given-name" enterKeyHint="next"
             value={d.name} onChange={(e) => set({ name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && d.name.trim()) next(); }} />
         </Frame>
       );
     case 'age':
       return (
-        <Frame {...frame} title={`How old are you, ${d.name.trim()}?`} sub="Your plan and your rest days depend on it." footer={go('Continue', d.age < 13 && !d.guardian)}>
+        <Frame {...frame} title={`How old are you, ${d.name.trim()}?`} sub="Your plan and your rest days depend on it." scene={{ pose: 'stand', rect: [0.04, 0.09, 0.96, d.age < 13 ? 0.38 : 0.50], spin: true }} footer={go('Continue', d.age < 13 && !d.guardian)}>
           <Stepper label="Age" value={d.age} min={8} max={95} unit="years" onChange={(age) => set({ age })} />
           {d.age < 13 && (
             <label className="panel ob-check slidein">
@@ -121,15 +135,16 @@ export default function Onboarding() {
       return (
         <Frame {...frame} title="What is around you?" sub="Tap what you can use. Nothing at all is fine too, your body is enough." footer={go(d.equipment.length ? 'Continue' : 'Continue with just me')}>
           <div className="ob-chips">
-            {GEAR.map(([e, label]) => <Chip key={e} on={d.equipment.includes(e)} icon={d.equipment.includes(e) ? 'check' : 'plus'} onClick={() => set({ equipment: flip(d.equipment, e) })}>{label}</Chip>)}
+            {GEAR.map(([e, label]) => <Chip key={e} on={d.equipment.includes(e)} onClick={() => set({ equipment: flip(d.equipment, e) })}>{label}</Chip>)}
           </div>
         </Frame>
       );
     case 'sore':
       return (
-        <Frame {...frame} title="Does anything hurt?" sub="I will leave out moves that bother it." footer={go('Continue', !d.sore.length && !d.noPain)}>
-          <Choice title="Nothing hurts" on={d.noPain} onClick={() => set({ noPain: !d.noPain, sore: [] })} />
+        <Frame {...frame} title="Does anything hurt?" sub="I will leave out moves that bother it." footer={go('Continue', !d.sore.length && !d.noPain)}
+          scene={{ pose: d.noPain ? 'proud' : 'stand', yaw: d.sore.length ? SPOT[d.sore.at(-1)!][1] : 10, muscles: Object.fromEntries(d.sore.map((s) => [SPOT[s][0], 1])), rect: [0.04, 0.09, 0.96, 0.44], spin: true }}>
           <div className="ob-chips">
+            <Chip on={d.noPain} onClick={() => set({ noPain: !d.noPain, sore: [] })}>Nothing hurts</Chip>
             {SORE.map(([s, label]) => <Chip key={s} on={d.sore.includes(s)} onClick={() => set({ sore: flip(d.sore, s), noPain: false })}>{label}</Chip>)}
           </div>
           <p className="small dim">If you have a heart condition or were told not to exercise, ask a doctor first.</p>
@@ -149,23 +164,23 @@ export default function Onboarding() {
       );
     case 'jog':
       return (
-        <Frame {...frame} title="How long can you jog?" sub="An easy pace, without stopping. A guess is fine. Zero is fine." footer={go()}>
+        <Frame {...frame} scene={{ pose: d.jogMin > 0 ? 'run' : 'walk', yaw: 62, pitch: 4, speed: 1, rect: [0.04, 0.09, 0.96, 0.52] }} title="How long can you jog?" sub="An easy pace, without stopping. A guess is fine. Zero is fine." footer={go()}>
           <Stepper label="Jogging minutes" value={d.jogMin} max={120} unit="minutes" onChange={(jogMin) => set({ jogMin })} />
         </Frame>
       );
     case 'time': {
       const rest = 7 - d.days, week = d.minutes * d.days;
       return (
-        <Frame {...frame} title="How much time do you have?" footer={go()}>
+        <Frame {...frame} corner={false} title="How much time do you have?" footer={go()}>
           <div>
-            <p><span className="cast num" style={{ fontSize: 56 }}>{d.minutes}</span> <span className="h3 dim">minutes a day</span></p>
+            <p><span className="cast num" style={{ fontSize: 118 }}>{d.minutes}</span> <span className="h3">minutes a day</span></p>
             <Slider label="Minutes a day" value={d.minutes} min={3} max={60} onChange={(minutes) => set({ minutes })} />
           </div>
           <div>
-            <p><span className="cast num" style={{ fontSize: 56 }}>{d.days}</span> <span className="h3 dim">days a week</span></p>
+            <p><span className="cast num" style={{ fontSize: 118 }}>{d.days}</span> <span className="h3">days a week</span></p>
             <Slider label="Days a week" value={d.days} min={2} max={7} ticks={[2, 3, 4, 5, 6, 7]} onChange={(days) => set({ days })} />
           </div>
-          <p className="panel" aria-live="polite">
+          <p aria-live="polite">
             That is {week} minutes a week, about {Math.round((week * 52) / 60)} hours of training in a year. {rest
               ? `Your ${rest} rest ${rest === 1 ? 'day is' : 'days are'} part of the plan: that is when muscle gets built.`
               : 'I will keep some days light, because rest is part of the plan.'}
@@ -195,7 +210,7 @@ export default function Onboarding() {
           <div className="ob-chips">
             {WHYS.map((w) => <Chip key={w} on={d.whys.includes(w)} onClick={() => set({ whys: flip(d.whys, w) })}>{w}</Chip>)}
           </div>
-          <textarea className="field" aria-label="Why now, in your own words" placeholder="In your own words" rows={3} maxLength={200} style={{ paddingTop: 14, resize: 'none' }}
+          <textarea className="field" aria-label="Why now, in your own words" placeholder="In your own words" rows={3} maxLength={200} style={{ paddingTop: 16, resize: 'none', borderRadius: 34 }}
             value={d.whyText} onChange={(e) => set({ whyText: e.target.value })} />
         </Frame>
       );

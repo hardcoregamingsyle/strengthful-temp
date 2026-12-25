@@ -2,138 +2,95 @@ import { useEffect, useRef, useState } from 'react';
 import type { Item, ItemSlot } from '../../types';
 import { useApp } from '../../store/store';
 import * as game from '../../game';
-import { Btn, CountUp, Screen, Segmented, Sheet, plural, toast } from '../components/kit';
-import { Icon } from '../components/icons';
+import { Btn, CountUp, IconBtn, Segmented, plural, toast } from '../components/kit';
+import { Behind, Pad, Words, dressUp, useShot } from '../stage';
 import { setSoundPack, sfx } from '../fx/sound';
 import { buzz } from '../fx/haptics';
 import { burst } from '../fx/particles';
-import { CHEST_CSS, Chest } from './rewards/Chest';
-import { RARITY_COLOR, RARITY_LABEL, Swatch } from './rewards/Swatch';
+import { Chest } from './rewards/Chest';
+import { RARITY_LABEL, Swatch } from './rewards/Swatch';
 
 const SLOTS: { value: ItemSlot; label: string }[] = [
-  { value: 'bar', label: 'Bar' }, { value: 'floor', label: 'Floor' }, { value: 'trail', label: 'Trail' },
+  { value: 'bar', label: 'Kit' }, { value: 'floor', label: 'Paint' }, { value: 'trail', label: 'Dust' },
   { value: 'title', label: 'Title' }, { value: 'sound', label: 'Sound' },
 ];
 /** The steel sound is what you start with, so it is never sold. */
 const BUILT_IN = 'sound-steel';
 const byId = (id?: string) => game.ITEMS.find((i) => i.id === id);
 
+/** A dressing room: tap anything and the statue tries it on. */
 export default function Shop() {
-  const chalk = useApp((s) => s.game.chalk);
-  const owned = useApp((s) => s.game.items);
-  const equipped = useApp((s) => s.game.equipped);
-  const chests = useApp((s) => s.game.chests.length);
-  const name = useApp((s) => s.profile?.name ?? '');
-  const buy = useApp((s) => s.buy);
-  const equip = useApp((s) => s.equip);
-  const go = useApp((s) => s.go);
+  const chalk = useApp((s) => s.game.chalk), owned = useApp((s) => s.game.items), equipped = useApp((s) => s.game.equipped), chests = useApp((s) => s.game.chests.length);
+  const { buy, equip, go } = useApp.getState();
   const [slot, setSlot] = useState<ItemSlot>('bar');
   const [picked, setPicked] = useState<string | null>(null);
   const [boxes, setBoxes] = useState(false);
   const timers = useRef<number[]>([]);
-
   const stopDemo = () => { timers.current.forEach(clearTimeout); timers.current = []; };
   const restore = () => setSoundPack(byId(useApp.getState().game.equipped.sound)?.value);
-  useEffect(() => () => { stopDemo(); restore(); }, []);
+  useEffect(() => () => { stopDemo(); restore(); dressUp(null); }, []);
 
   const items = game.ITEMS.filter((i) => i.slot === slot);
   const has = (i: Item) => i.id === BUILT_IN || owned.includes(i.id);
   const isOn = (i: Item) => (equipped[i.slot] ? equipped[i.slot] === i.id : i.id === BUILT_IN);
-  const sel = picked ? byId(picked) : undefined;
-  /** What the preview stage shows for a slot: the tapped item, else the equipped one. */
-  const look = (s: ItemSlot) => (sel?.slot === s ? sel : byId(equipped[s]))?.value;
+  const sel = picked ? byId(picked) : undefined, title = (sel?.slot === 'title' ? sel : byId(equipped.title))?.value;
+  useShot(boxes ? null : { pose: slot === 'floor' ? 'flex' : 'proud', spin: true, yaw: 14, rect: [0.03, 0.09, 0.97, 0.56], muscles: slot === 'floor' ? { chest: 1, shoulders: 1, abs: 1, quads: 1, biceps: 1, lats: 1 } : undefined });
 
   const preview = (i: Item) => {
-    setPicked(i.id);
-    buzz('light');
+    setPicked(i.id); buzz('light');
+    if (i.slot === 'bar') dressUp({ kit: i.value }); else if (i.slot === 'floor') dressUp({ paint: i.value }); else if (i.slot === 'trail') burst('chalk', innerWidth / 2, innerHeight * 0.3, 1.6, i.value.match(/#[0-9a-f]{6}/gi) ?? undefined);
     if (i.slot !== 'sound') { sfx('tap'); return; }
-    stopDemo();
-    setSoundPack(i.value);
+    stopDemo(); setSoundPack(i.value);
     [0, 1, 2, 3].forEach((n) => timers.current.push(window.setTimeout(() => sfx('rep', n), n * 260)));
     timers.current.push(window.setTimeout(restore, 1200));
   };
-
   const wear = (i: Item) => {
-    if (i.id === BUILT_IN && !owned.includes(i.id)) {
-      useApp.setState((s) => { const e = { ...s.game.equipped }; delete e.sound; return { game: { ...s.game, equipped: e } }; });
-    } else equip(i.id);
+    if (i.id === BUILT_IN && !owned.includes(i.id)) useApp.setState((s) => { const e = { ...s.game.equipped }; delete e.sound; return { game: { ...s.game, equipped: e } }; });
+    else equip(i.id);
     if (i.slot === 'sound') setSoundPack(i.value);
-    sfx('clank'); buzz('medium'); burst('chalk', innerWidth / 2, 190);
+    sfx('clank'); buzz('medium');
   };
-  const purchase = (i: Item) => {
-    if (!buy(i.id)) return;
-    sfx('coin'); buzz('success'); burst('gold', innerWidth / 2, 190);
-    toast(`${i.name} is yours`);
-  };
+  const purchase = (i: Item) => { if (!buy(i.id)) return; sfx('coin'); buzz('success'); burst('gold', innerWidth / 2, innerHeight * 0.4); toast(`${i.name} is yours`); };
 
-  const bar = look('bar') ?? '#9aa1a9';
-  const trail = look('trail') ?? '#d9d6cc';
-
+  if (boxes) return (
+    <main className="poster full">
+      <header className="topline"><span className="grow" /><IconBtn icon="x" label="Close" onClick={() => setBoxes(false)} style={{ marginRight: -12 }} /></header>
+      <Chest />
+    </main>
+  );
   return (
-    <Screen title="Shop" back={() => go({ name: 'you' })} full
-      right={<span className="row" style={{ gap: 6 }} aria-label={`${chalk} chalk`}><Icon name="chalk" size={22} /><CountUp value={chalk} from={chalk} className="cast h2" /></span>}>
-      <style>{CHEST_CSS + SHOP_CSS}</style>
-      <p className="dim" style={{ marginTop: -10 }}>Chalk is only earned by training. Nothing here costs money.</p>
-
-      <div className="sh-stage" style={{ background: look('floor') ?? '#22252a' }} role="img" aria-label="Preview of your look">
-        <p className="cast h2">{name || 'You'}</p>
-        <p className="sh-title">{look('title') ?? 'No title yet'}</p>
-        <div className="sh-bar">
-          <i style={{ height: 58, background: 'var(--blue)' }} /><i style={{ height: 76, background: 'var(--red)' }} />
-          <b style={{ background: bar }} />
-          <i style={{ height: 76, background: 'var(--red)' }} /><i style={{ height: 58, background: 'var(--blue)' }} />
+    <main className="poster full">
+      {title && slot === 'title' && <Behind><Words top={0.14} h={0.24}>{title}</Words></Behind>}
+      <header className="topline">
+        <IconBtn icon="back" label="Back" onClick={() => go({ name: 'you' })} style={{ marginLeft: -14 }} />
+        <h1 className="cast" style={{ fontSize: 30 }}>Shop</h1>
+        <span className="cast" style={{ fontSize: 30 }} aria-label={`${chalk} chalk`}><CountUp value={chalk} from={chalk} /> chalk</span>
+      </header>
+      <Pad />
+      <section className="stack">
+        {chests > 0 && <Btn size="sm" className="pop-c" style={{ alignSelf: 'flex-start' }} onClick={() => setBoxes(true)}>{plural(chests, 'box', 'boxes')} to crack</Btn>}
+        <div style={{ minHeight: 74 }}>
+          <h2 className="cast h1">{sel ? sel.name : slot === 'sound' ? 'Tap to hear it' : 'Tap to try it on'}</h2>
+          <p style={{ marginTop: 4 }}>{sel ? `${RARITY_LABEL[sel.rarity]}${has(sel) ? ', yours' : ''}` : 'Chalk only comes from training. Nothing here costs money.'}</p>
         </div>
-        <div className="sh-trail" key={trail} aria-hidden>
-          {[6, 8, 11, 14, 18].map((s, n) => <span key={s} className="pop" style={{ width: s, height: s, background: trail, animationDelay: `${n * 0.07}s` }} />)}
-        </div>
-      </div>
-
-      {chests > 0 && <Btn kind="soft" block icon="chest" onClick={() => setBoxes(true)}>Open {plural(chests, 'lockbox', 'lockboxes')}</Btn>}
-
-      <Segmented label="Kind of item" value={slot} options={SLOTS} onChange={(s) => { setSlot(s); setPicked(null); }} />
-
-      <ul className="stack" style={{ gap: 6 }}>
-        {items.map((i) => (
-          <li key={i.id}>
-            <button type="button" className="sh-item" aria-pressed={picked === i.id} onClick={() => preview(i)}>
-              <Swatch item={i} />
-              <span className="grow">
-                <span className="h3" style={{ display: 'block' }}>{i.name}</span>
-                <span className="small" style={{ color: RARITY_COLOR[i.rarity], fontWeight: 650 }}>{RARITY_LABEL[i.rarity]}</span>
-              </span>
-              <span className="sh-state">
-                {isOn(i) ? <><Icon name="check" size={18} strokeWidth={3} style={{ color: 'var(--green)' }} />In use</>
-                  : has(i) ? <span className="dim">Owned</span>
-                  : <><Icon name="chalk" size={17} /><span className="num">{game.itemPrice(i)}</span></>}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-
-      <div className="sh-foot">
-        {!sel ? <p className="small dim center">{slot === 'sound' ? 'Tap a sound to hear it.' : 'Tap an item to try it on.'}</p>
+        <ul className="row-x" style={{ gap: 12, paddingBlock: 6 }}>
+          {items.map((i) => (
+            <li key={i.id} style={{ flex: 'none' }}>
+              <button type="button" aria-pressed={picked === i.id} aria-label={`${i.name}, ${isOn(i) ? 'in use' : has(i) ? 'owned' : `${game.itemPrice(i)} chalk`}`} onClick={() => preview(i)}
+                style={{ display: 'grid', justifyItems: 'center', gap: 6, minWidth: 66 }}>
+                <span style={{ borderRadius: '50%', padding: 4, boxShadow: picked === i.id ? 'inset 0 0 0 3px var(--ink)' : 'none' }}><Swatch item={i} size={54} /></span>
+                <span className="small num" style={{ fontWeight: 720 }}>{isOn(i) ? 'On' : has(i) ? 'Yours' : game.itemPrice(i)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <Segmented label="Kind of item" value={slot} options={SLOTS} onChange={(s) => { setSlot(s); setPicked(null); dressUp(null); }} />
+        {!sel ? <Btn size="lg" block disabled>Pick something</Btn>
           : isOn(sel) ? <Btn size="lg" block disabled>In use</Btn>
-          : has(sel) ? <Btn size="lg" block silent onClick={() => wear(sel)}>Use {sel.name}</Btn>
+          : has(sel) ? <Btn size="lg" block silent onClick={() => wear(sel)}>Use it</Btn>
           : chalk >= game.itemPrice(sel) ? <Btn size="lg" block silent onClick={() => purchase(sel)}>Buy for {game.itemPrice(sel)} chalk</Btn>
           : <Btn size="lg" block disabled>{game.itemPrice(sel) - chalk} more chalk to go</Btn>}
-      </div>
-
-      <Sheet open={boxes} onClose={() => setBoxes(false)}><Chest /><Btn kind="bare" block onClick={() => setBoxes(false)}>Close</Btn></Sheet>
-    </Screen>
+      </section>
+    </main>
   );
 }
-
-const SHOP_CSS = `
-.sh-stage { border-radius:var(--r); padding:18px 16px 14px; display:flex; flex-direction:column; gap:4px; box-shadow:inset 0 0 0 2px var(--line); overflow-wrap:anywhere; }
-.sh-title { font-weight:650; color:var(--chalk); }
-.sh-bar { display:flex; align-items:center; gap:4px; margin-top:12px; }
-.sh-bar i { width:16px; border-radius:5px; flex:none; }
-.sh-bar b { flex:1; height:13px; border-radius:7px; }
-.sh-trail { display:flex; align-items:center; justify-content:flex-end; gap:8px; min-height:24px; margin-top:6px; }
-.sh-trail span { border-radius:50%; }
-.sh-item { width:100%; display:flex; align-items:center; gap:14px; min-height:68px; padding:10px 12px; border-radius:16px; overflow-wrap:anywhere; }
-.sh-item[aria-pressed='true'] { background:var(--floor-3); box-shadow:inset 0 0 0 2px var(--chalk); }
-.sh-state { display:flex; align-items:center; gap:6px; font-weight:700; flex:none; }
-.sh-foot { position:sticky; bottom:calc(var(--safe-b) + 12px); margin-top:auto; background:var(--floor); padding:8px 0 6px; box-shadow:0 0 0 8px var(--floor); }
-`;

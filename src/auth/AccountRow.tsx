@@ -30,7 +30,7 @@ export default function AccountRow() {
         {!sure ? <Btn kind="bare" onClick={() => setSure(true)}>Delete account</Btn> : (
           <div className="stack">
             <p>This deletes your account and all your progress, here and in the cloud. It cannot be undone.</p>
-            <Btn block style={{ background: 'var(--red)', color: '#fff', boxShadow: '0 5px 0 #9c1c24' }} onClick={async () => {
+            <Btn block className="pop-c" onClick={async () => {
               const uid = user.uid;
               try { stopSync(); await wipeCloud(uid); await deleteAccount(); useApp.getState().resetAll(); setOpen(false); } catch (e) { toast(authMessage(e) || 'Cancelled'); }
             }}>Delete everything</Btn>

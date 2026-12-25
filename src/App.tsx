@@ -5,12 +5,12 @@ import { startSync, stopSync } from './auth/sync';
 import { PATTERNS } from './types';
 import { TIERS } from './data/exercises';
 import { ITEMS, dareFromLocation } from './game';
-import { Icon, type IconName } from './ui/components/icons';
 import { ToastHost } from './ui/components/kit';
 import { ParticleHost } from './ui/fx/particles';
 import { setHaptics } from './ui/fx/haptics';
 import { setSound, setSoundPack, sfx, unlockAudio } from './ui/fx/sound';
 import { setVoice } from './ui/fx/voice';
+import { StageLayer, dress } from './ui/stage';
 
 const Home = lazy(() => import('./ui/screens/Home'));
 const Onboarding = lazy(() => import('./ui/screens/Onboarding'));
@@ -28,22 +28,9 @@ const SCREENS: Record<Route['name'], ComponentType> = {
   shop: lazy(() => import('./ui/screens/Shop')),
   dare: lazy(() => import('./ui/screens/Dare')),
 };
-const TABS: { name: 'home' | 'move' | 'body' | 'you'; label: string; icon: IconName }[] = [
-  { name: 'home', label: 'Train', icon: 'barbell' }, { name: 'move', label: 'Move', icon: 'run' },
-  { name: 'body', label: 'Body', icon: 'body' }, { name: 'you', label: 'You', icon: 'user' },
+const TABS: { name: 'home' | 'move' | 'body' | 'you'; label: string }[] = [
+  { name: 'home', label: 'Today' }, { name: 'move', label: 'Move' }, { name: 'body', label: 'Body' }, { name: 'you', label: 'You' },
 ];
-
-/** Speckled rubber flooring, drawn once. Fleck colour comes from the equipped floor. */
-function paintFloor(fleck: string) {
-  const c = document.createElement('canvas'); c.width = c.height = 320;
-  const g = c.getContext('2d'); if (!g) return;
-  let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 230; i++) {
-    g.fillStyle = r() < 0.16 ? fleck : r() < 0.5 ? '#2a2e34' : '#111316'; g.globalAlpha = 0.35 + r() * 0.4;
-    g.save(); g.translate(r() * 320, r() * 320); g.rotate(r() * 6); g.fillRect(0, 0, 1 + r() * 2.6, 0.8 + r() * 1.6); g.restore();
-  }
-  document.documentElement.style.setProperty('--floor-img', `url(${c.toDataURL()})`);
-}
 
 export default function App() {
   const profile = useApp((s) => s.profile);
@@ -68,17 +55,16 @@ export default function App() {
 
   useEffect(() => { setSound(settings.sound); setVoice(settings.voice); setHaptics(settings.haptics); }, [settings]);
   useEffect(() => {
-    const val = (slot: 'floor' | 'sound') => ITEMS.find((i) => i.id === equipped[slot])?.value;
-    setSoundPack(val('sound'));
-    paintFloor(val('floor')?.match(/#[0-9a-f]{3,8}/i)?.[0] ?? '#3576e8');
+    setSoundPack(ITEMS.find((i) => i.id === equipped.sound)?.value);
   }, [equipped]);
 
-  // The whole app wears the colour of the plate you are lifting now.
+  // The statue is you: its material is your rank, its definition your strength, its stance your posture.
   useEffect(() => {
-    const a = abilities(brain);
-    const score = PATTERNS.reduce((n, p) => n + a[p], 0) / PATTERNS.length;
-    document.documentElement.dataset.tier = TIERS.filter((t) => score >= t.from).at(-1)!.tier;
-  }, [brain]);
+    if (route.name === 'workout' && document.documentElement.dataset.tier) return; // a new material waits for the rewards
+    const a = abilities(brain), score = brain ? PATTERNS.reduce((n, p) => n + a[p], 0) / PATTERNS.length : 0;
+    dress({ tier: TIERS.filter((t) => score >= t.from).at(-1)!.tier, carve: Math.min(1, 0.25 + score / 55), posture: brain ? Math.min(1, 0.6 + a.posture / 110) : 0.5, top: settings.top ?? false, kit: ITEMS.find((i) => i.id === equipped.bar)?.value, paint: ITEMS.find((i) => i.id === equipped.floor)?.value });
+  }, [brain, settings.top, equipped.bar, equipped.floor, route.name === 'workout']);
+  useEffect(() => { scrollTo(0, 0); }, [route]);
 
   // Android back button and browser back both leave a sub page before leaving the app.
   useEffect(() => {
@@ -89,12 +75,13 @@ export default function App() {
     return () => removeEventListener('popstate', back);
   }, [route.name]);
 
-  const needAccount = auth === 'out' && (!!profile || asked);
+  const needAccount = auth === 'out' && (!!profile || asked) && !(import.meta.env.VITE_TEST === '1' && location.search.includes('noauth'));
   const View = !profile ? (needAccount ? AuthScreen : Onboarding) : needAccount ? AuthScreen : SCREENS[route.name] ?? Home;
   const tabs = !!profile && !needAccount && ['home', 'move', 'body', 'you'].includes(route.name);
 
   return (
     <div className="app">
+      <StageLayer />
       <Suspense fallback={<div style={{ minHeight: '100dvh' }} />}>
         {auth === 'loading' && profile ? <div style={{ minHeight: '100dvh' }} /> : <View key={!profile || needAccount ? 'gate' : route.name + ('pattern' in route ? route.pattern : '')} />}
       </Suspense>
@@ -103,7 +90,7 @@ export default function App() {
           {TABS.map((t) => (
             <button key={t.name} type="button" className="tab" aria-current={route.name === t.name ? 'page' : undefined}
               onClick={() => { sfx('tap'); useApp.getState().go({ name: t.name }); }}>
-              <Icon name={t.icon} size={26} />{t.label}
+              {t.label}
               {t.name === 'home' && chests > 0 && !settings.calm && route.name !== 'home' && <span className="dot" />}
             </button>
           ))}

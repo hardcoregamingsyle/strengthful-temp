@@ -9,7 +9,7 @@ export function StrengthChart({ history }: { history: BrainState['history'] }) {
   const pts = history.map((h) => ({ t: h.t, v: scoreOf(h.ability) }));
   if (pts.length < 2) {
     return (
-      <div className="panel">
+      <div>
         <p className="h3">{pts.length ? `Day one is on the board: ${pts[0].v.toFixed(1)}` : 'No points yet'}</p>
         <p className="small dim">Train on another day and your line starts here. Today becomes the mark to beat.</p>
       </div>
@@ -34,7 +34,7 @@ export function StrengthChart({ history }: { history: BrainState['history'] }) {
   return (
     <div>
       <p className="row" style={{ alignItems: 'baseline' }} aria-live="polite">
-        <span className="cast num" style={{ fontSize: 34 }}>{p.v.toFixed(1)}</span>
+        <span className="cast num" style={{ fontSize: 84, lineHeight: 0.8 }}>{p.v.toFixed(1)}</span>
         <span className="small dim">{shortDate(p.t)}, {diff >= 0.05 ? `${diff.toFixed(1)} above day one` : diff <= -0.05 ? `${(-diff).toFixed(1)} below day one` : 'level with day one'}</span>
       </p>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" tabIndex={0} style={{ touchAction: 'pan-y', overflow: 'visible' }}
@@ -44,16 +44,16 @@ export function StrengthChart({ history }: { history: BrainState['history'] }) {
         {[lo, (lo + hi) / 2, hi].map((v) => (
           <g key={v}>
             <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--line)" strokeWidth="1" />
-            <text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="11" fill="var(--faint)">{v}</text>
+            <text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="12.5" fontWeight="600" fill="var(--faint)">{v}</text>
           </g>
         ))}
         <line x1={L} x2={W - R} y1={y(pts[0].v)} y2={y(pts[0].v)} stroke="var(--steel)" strokeWidth="1.5" strokeDasharray="4 5" />
-        <text x={W - R} y={y(pts[0].v) + 13} textAnchor="end" fontSize="11" fill="var(--steel)">day one</text>
-        <polyline points={pts.map((q) => `${x(q.t)},${y(q.v)}`).join(' ')} fill="none" stroke="var(--tier)" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+        <text x={W - R} y={y(pts[0].v) + 13} textAnchor="end" fontSize="12.5" fontWeight="600" fill="var(--steel)">day one</text>
+        <polyline points={pts.map((q) => `${x(q.t)},${y(q.v)}`).join(' ')} fill="none" stroke="var(--ink)" strokeWidth="6" strokeLinejoin="round" strokeLinecap="round" />
         {pick !== null && <line x1={x(p.t)} x2={x(p.t)} y1={T} y2={H - B} stroke="var(--chalk)" strokeWidth="1" opacity=".5" />}
-        <circle cx={x(p.t)} cy={y(p.v)} r="6" fill="var(--tier)" stroke="var(--floor)" strokeWidth="2.5" />
-        <text x={L} y={H - 6} fontSize="11" fill="var(--faint)">{shortDate(t0)}</text>
-        <text x={W - R} y={H - 6} textAnchor="end" fontSize="11" fill="var(--faint)">{shortDate(t1)}</text>
+        <circle cx={x(p.t)} cy={y(p.v)} r="10" fill="var(--pop)" stroke="none" />
+        <text x={L} y={H - 6} fontSize="12.5" fontWeight="600" fill="var(--faint)">{shortDate(t0)}</text>
+        <text x={W - R} y={H - 6} textAnchor="end" fontSize="12.5" fontWeight="600" fill="var(--faint)">{shortDate(t1)}</text>
       </svg>
       <p className="tiny dim">Strength score, 0 to 100. Touch the line to read a day.</p>
     </div>

@@ -3,8 +3,8 @@ import type { ScienceCard } from '../types';
 export const HABIT_CARDS: ScienceCard[] = [
   {
     id: 'habit-surprise',
-    title: 'Why some chests are a surprise',
-    mechanic: 'After training you sometimes get a chest or a golden rep that you could not predict.',
+    title: 'Why some boxes are a surprise',
+    mechanic: 'After training you sometimes get a box or a golden rep that you could not predict.',
     finding: 'In monkeys, dopamine cells fired for the gap between the reward expected and the reward received. They also showed the most build-up of activity when the chance of a reward was 50 percent. This was not a study of apps or exercise.',
     source: 'Fiorillo, Tobler and Schultz, 2003, Science',
     url: 'https://www.pdn.cam.ac.uk/system/files/documents/2003-fiorillo-science.pdf',
@@ -13,7 +13,7 @@ export const HABIT_CARDS: ScienceCard[] = [
   {
     id: 'habit-wanting',
     title: 'Wanting is not the same as liking',
-    mechanic: 'Every session ends on a move you find pleasant, and chests stay small extras.',
+    mechanic: 'Every session ends on a move you find pleasant, and boxes stay small extras.',
     finding: 'The brain system that makes you want something is different from the one that makes you enjoy it. You can crave a thing you no longer like. So we try to make training feel good, not only hard to resist.',
     source: 'Berridge and Robinson, 2016, American Psychologist',
     url: 'https://moodle2.units.it/pluginfile.php/590619/mod_resource/content/0/BerridgeRobinson2016.pdf',
@@ -76,7 +76,7 @@ export const HABIT_CARDS: ScienceCard[] = [
   {
     id: 'habit-head-start',
     title: 'You never start at zero',
-    mechanic: 'Your first plates already show some progress from your fitness check.',
+    mechanic: 'Your statue already shows some progress from your fitness check.',
     finding: 'At a car wash, 34 percent finished a 10 stamp card with 2 stamps already on it, against 19 percent for an empty 8 stamp card. Both needed 8 washes.',
     source: 'Nunes and Dreze, 2006, summarised by ChangingMinds',
     url: 'https://www.changingminds.org/explanations/theories/endowed_progress.htm',
@@ -84,8 +84,8 @@ export const HABIT_CARDS: ScienceCard[] = [
   },
   {
     id: 'habit-goal-gradient',
-    title: 'The plate shows how close you are',
-    mechanic: 'Plates fill up and tell you exactly what is left.',
+    title: 'The bar shows how close you are',
+    mechanic: 'Bars fill up and tell you exactly what is left.',
     finding: 'Coffee card members bought faster as they neared the free cup. The wait between buys shrank by about 20 percent from first stamp to last.',
     source: 'Kivetz, Urminsky and Zheng, 2006, Journal of Marketing Research',
     url: 'https://business.columbia.edu/sites/default/files-efs/pubfiles/1200/goalgradient.pdf',

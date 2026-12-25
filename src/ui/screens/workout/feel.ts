@@ -32,7 +32,4 @@ export function repFeel(o: { n: number; target: number | null; quality: number; 
   return golden;
 }
 
-/** Plate colour for a combo: it heats up white, green, yellow, blue, red. */
-export const heat = (c: number) => (c >= 20 ? 'var(--red)' : c >= 15 ? 'var(--blue)' : c >= 10 ? 'var(--yellow)' : c >= 5 ? 'var(--green)' : 'var(--white)');
-
 export interface SetResult { done: number; form: number | null; cleanReps: number | null; source: 'camera' | 'tap' | 'timer'; slowdown?: number }

@@ -44,7 +44,7 @@ const MESSAGES: [string, string][] = [
   ['Your next rep is waiting', '{anchor}Today has a fresh set of quests.'],
   ['You are someone who trains', '{anchor}A short session keeps that true.'],
   ['What will your form score be?', '{anchor}Two minutes is enough to find out.'],
-  ['A chest is up for grabs', '{anchor}Your first session today earns one.'],
+  ['A box is up for grabs', '{anchor}Your first session today earns one.'],
   ['Small session, real strength', '{anchor}Start with one easy set.'],
   ['Ready when you are', '{anchor}Your plan is already built for today.'],
   ['Race your best week', '{anchor}See where your ghost is today.'],
@@ -134,7 +134,7 @@ export function openerLine(g: GameState, profile: Profile, sessions: SessionLog[
   const hi = name ? `, ${name}` : '';
   const trained = activeDays(g).includes(today);
   if (trained) return `Done for today${hi}. Rest well, it is how you get stronger.`;
-  if (!sessions.length && !activeDays(g).length) return `Welcome${hi}. Your first chest is waiting.`;
+  if (!sessions.length && !activeDays(g).length) return `Welcome${hi}. Your first box is waiting.`;
   const r = g.streak.repair;
   if (r && today <= r.until) {
     const left = r.need - r.done;

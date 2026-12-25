@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0;overflow:hidden}canvas{position:fixed;inset:0;width:100%;height:100%}</style><div id="bg" style="position:fixed;inset:0"></div><canvas id="c"></canvas>
+<script type="module">
+import { Stage } from '/src/ui/stage/stage.ts'; import { WORLDS } from '/src/ui/stage/worlds.ts';
+const q = new URLSearchParams(location.search), items = (q.get('p') ?? 'stand').split(','), tiers = (q.get('t') ?? 'white').split(','), cols = +(q.get('cols') ?? items.length), W = innerWidth, H = innerHeight;
+const c = document.getElementById('c'), s = new Stage(c); s.resize(W, H); s.carve = +(q.get('carve') ?? 1); s.posture = +(q.get('posture') ?? 1);
+const mus = q.get('m') ? Object.fromEntries(q.get('m').split('.').map((m) => [m, 1])) : undefined;
+await s.ready;
+const rows = Math.ceil(items.length / cols), w = W / cols, h = H / rows; document.body.innerHTML = '';
+for (const [i, it] of items.entries()) { const [pose, yaw, still, focus, pitch] = it.split(':'), t = tiers[i % tiers.length], w0 = WORLDS[t];
+  const cv = await s.picture({ pose, yaw: yaw ? +yaw : undefined, still: still ? +still : undefined, focus: focus || undefined, pitch: pitch ? +pitch : undefined, muscles: mus }, w * devicePixelRatio, h * devicePixelRatio, t);
+  const d = document.createElement('div'); d.style.cssText = `position:absolute;left:${(i % cols) * w}px;top:${Math.floor(i / cols) * h}px;width:${w}px;height:${h}px;background:radial-gradient(90% 70% at 50% 40%, ${w0.hi}, ${w0.bg} 60%, ${w0.lo})`; cv.style.cssText = 'position:static;width:100%;height:100%'; d.append(cv); document.body.append(d); }
+window.done = true;
+</script>

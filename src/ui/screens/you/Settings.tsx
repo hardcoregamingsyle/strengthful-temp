@@ -11,7 +11,8 @@ const SWITCHES: [keyof S, string, string][] = [
   ['haptics', 'Vibration', 'A buzz you can feel on each rep'],
   ['reminders', 'Reminders', 'One nudge at your chosen hour'],
   ['quiet', 'Quiet mode', 'No jumping or stomping'],
-  ['calm', 'Calm mode', 'No chests, combos or countdowns'],
+  ['calm', 'Calm mode', 'No boxes, combos or countdowns'],
+  ['top', 'Training top', 'Your statue wears a shirt'],
 ];
 const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -81,7 +82,7 @@ export default function SettingsBlock({ profile }: { profile: Profile }) {
       </section>
       <section className="stack">
         <h2 className="cast h2">Feel</h2>
-        {SWITCHES.map(([k, t, d]) => <Toggle key={k} on={settings[k]} onChange={(v) => setSettings({ [k]: v })} title={t} detail={d} />)}
+        {SWITCHES.map(([k, t, d]) => <Toggle key={k} on={!!settings[k]} onChange={(v) => setSettings({ [k]: v })} title={t} detail={d} />)}
       </section>
     </>
   );

@@ -83,7 +83,9 @@ export function startSample(kind: SimKind, heightCm: number | null) {
 export function pause() { tracker?.pause(); set({ paused: true, waveNew: 0 }); say('Paused.', { force: true }); }
 export function resume() { tracker?.resume(); set({ paused: false }); say('Go.', { force: true }); }
 
-export function stop() {
+export async function stop() {
+  if (state.phase !== 'live') return;
+  await tracker?.flush();
   if (state.phase !== 'live') return;
   let log: Outing['log'] = null, gait: GaitReport | null = null;
   if (tracker) ({ log, gait } = tracker.stop());

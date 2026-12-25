@@ -1,3 +1,4 @@
+import type { Bytes } from 'firebase/firestore/lite';
 import { useApp } from '../store/store';
 import { getFirebaseAuth, useAuth } from './auth';
 import { EMULATOR } from './config';
@@ -21,7 +22,7 @@ function getCloud(): Promise<Cloud> {
     return {
       load: async (uid) => {
         const s = await F.getDoc(ref(uid));
-        const b = s.data()?.data as InstanceType<typeof F.Bytes> | undefined;
+        const b = s.data()?.data as Bytes | undefined;
         return b ? new TextDecoder().decode(await pipe(new Blob([b.toUint8Array() as BlobPart]), 'gunzip')) : null;
       },
       save: async (uid, json) => { await F.setDoc(ref(uid), { data: F.Bytes.fromUint8Array(await pipe(new Blob([json]), 'gzip')), at: F.serverTimestamp(), v: 1 }); },

@@ -5,7 +5,9 @@ import * as game from '../../game';
 import * as engine from '../../engine';
 import { EX } from '../../data/exercises';
 import type { Dare as DareT, Exercise, SessionPlan, SetLog } from '../../types';
-import { Btn, Screen, toast } from '../components/kit';
+import { Btn, Chip, Screen, toast } from '../components/kit';
+import { Hero } from '../components/Hero';
+import { Behind, Mega, useShot } from '../stage';
 import { sfx } from '../fx/sound';
 import { buzz } from '../fx/haptics';
 import { burst } from '../fx/particles';
@@ -18,23 +20,17 @@ const unitWords = (e: Exercise, n: number) => {
   return `reps of ${name}`;
 };
 
-const CSS = `
-.dr-card{background:var(--floor-2);border-radius:26px;padding:24px 20px;border-top:10px solid var(--tier);overflow-wrap:anywhere}
-.dr-num{font-size:clamp(96px,30vw,140px);display:block;margin:6px 0 2px}
-.dr-code{width:100%;min-height:88px;padding:14px 16px;resize:vertical;font-size:15px;overflow-wrap:anywhere}
-.dr-pick{width:100%;display:flex;align-items:center;gap:14px;min-height:60px;padding:10px 16px;border-radius:16px;background:var(--floor-2);box-shadow:inset 0 0 0 2px transparent}
-.dr-pick[aria-checked='true']{background:var(--floor-3);box-shadow:inset 0 0 0 2px var(--chalk)}
-`;
+const CSS = `.dr-code{width:100%;min-height:96px;padding:16px 22px;border-radius:32px;resize:vertical;font-size:15px;overflow-wrap:anywhere}`;
 
-function Poster({ from, e, score, form, line }: { from: string; e: Exercise; score: number; form: number | null; line: string }) {
+/** The dare as a poster: their number behind the statue, their words in front. */
+function Poster({ from, e, score, form, title }: { from: string; e: Exercise; score: number; form: number | null; title: string }) {
+  useShot({ pose: e.anim, muscles: e.muscles, spin: true, rect: [0.03, 0.09, 0.97, 0.52] });
   return (
-    <div className="dr-card slidein">
-      <p className="h3">{from} did</p>
-      <span className="cast num dr-num">{score}</span>
-      <p className="cast h2">{unitWords(e, score)}</p>
-      {form !== null && <p className="dim" style={{ marginTop: 8 }}>Form score {form} out of 100</p>}
-      <p className="cast h1" style={{ marginTop: 18 }}>{line}</p>
-    </div>
+    <Hero title={title} back={() => useApp.getState().go({ name: 'you' })} h={74}>
+      <Behind><Mega top={0.115} h={0.38}>{score}</Mega></Behind>
+      <h2 className="cast h1">{from} did {score} {unitWords(e, score)}. Your turn.</h2>
+      {form !== null && <p className="h3" style={{ marginTop: 8 }}>Form {form} out of 100</p>}
+    </Hero>
   );
 }
 
@@ -46,10 +42,10 @@ function Incoming({ dare }: { dare: DareT }) {
   const e = Object.prototype.hasOwnProperty.call(EX, dare.exerciseId) ? EX[dare.exerciseId] : undefined;
 
   if (!e) return (
-    <>
+    <Screen title="You got dared" back={() => go({ name: 'you' })}>
       <p>This dare names a move this version of the app does not know.</p>
       <Btn block onClick={() => receiveDare(null)}>Clear it</Btn>
-    </>
+    </Screen>
   );
 
   const target = dare.score + 1;
@@ -77,7 +73,8 @@ function Incoming({ dare }: { dare: DareT }) {
 
   return (
     <>
-      <Poster from={dare.from} e={e} score={dare.score} form={dare.form} line="Your turn." />
+      <Poster title="You got dared" from={dare.from} e={e} score={dare.score} form={dare.form} />
+      <div className="after" style={{ gap: 16 }}>
       {!profile && <p>Set yourself up first. The dare will wait for you.</p>}
       {sore.length > 0 && <p>You marked a sore spot this move loads, so sit this one out. No thanks is a fine answer.</p>}
       {missing.length > 0 && <p>This one needs a {missing.join(' and a ')}. Add it in your settings if you have it.</p>}
@@ -88,8 +85,9 @@ function Incoming({ dare }: { dare: DareT }) {
           ? <Btn size="lg" block onClick={() => go({ name: 'home' })}>Set up</Btn>
           : busy
             ? <Btn size="lg" block onClick={() => go({ name: 'workout' })}>Back to my workout</Btn>
-            : sore.length === 0 && missing.length === 0 && <Btn size="lg" block silent icon="bolt" onClick={accept}>Go for {target}</Btn>}
+            : sore.length === 0 && missing.length === 0 && <Btn size="lg" block silent onClick={accept}>Go for {target}</Btn>}
         <Btn kind="bare" block onClick={() => { receiveDare(null); go({ name: 'home' }); }}>No thanks</Btn>
+      </div>
       </div>
     </>
   );
@@ -98,7 +96,6 @@ function Incoming({ dare }: { dare: DareT }) {
 function Create() {
   const sessions = useApp((s) => s.sessions);
   const name = useApp((s) => s.profile?.name.trim() || 'A friend');
-  const go = useApp((s) => s.go);
   const calm = useApp((s) => s.settings.calm);
   const bests = useMemo(() => {
     const m = new Map<string, SetLog>();
@@ -146,31 +143,35 @@ function Create() {
     }
   };
 
-  if (!best) return (
-    <div className="panel stack">
-      <h2 className="cast h2">Set a score first</h2>
-      <p className="dim">Finish one workout and your best sets show up here, ready to send.</p>
-      <Btn block onClick={() => go({ name: 'home' })}>Go train</Btn>
-    </div>
-  );
+  if (!best) return <First />;
   return (
     <>
-      <div className="stack" role="radiogroup" aria-label="Pick a best to send">
-        {bests.map((b) => (
-          <button key={b.exerciseId} type="button" role="radio" aria-checked={b === best} className="dr-pick"
-            onClick={() => { sfx('tick'); buzz('light'); setPick(b.exerciseId); setLink(null); }}>
-            <span className="grow h3">{EX[b.exerciseId]!.name}</span>
-            <span className="cast num" style={{ fontSize: 30 }}>{b.done}</span>
-            <span className="small dim" style={{ width: 34 }}>{b.unit === 'sec' ? 'sec' : 'reps'}</span>
-          </button>
-        ))}
-      </div>
-      <Poster from={name} e={EX[best.exerciseId]!} score={best.done} form={best.form === null ? null : Math.round(best.form)} line="Your turn." />
+      <Poster title="Dare a friend" from={name} e={EX[best.exerciseId]!} score={best.done} form={best.form === null ? null : Math.round(best.form)} />
+      <div className="after">
       <div className="stack">
-        <Btn size="lg" block icon="share" onClick={() => void share()}>Send the dare</Btn>
+        <div className="row-x" role="group" aria-label="Pick a best to send">
+          {bests.map((b) => <Chip key={b.exerciseId} on={b === best} onClick={() => { setPick(b.exerciseId); setLink(null); }}>{b.done} {EX[b.exerciseId]!.name}</Chip>)}
+        </div>
+        <Btn size="lg" block onClick={() => void share()}>Send the dare</Btn>
         <Btn kind="bare" block onClick={() => void copy()}>Copy it instead</Btn>
         {link && <textarea className="field dr-code" readOnly aria-label="Your dare, select and copy it" value={link} onFocus={(e) => e.currentTarget.select()} />}
       </div>
+      <Paste />
+      </div>
+    </>
+  );
+}
+
+function First() {
+  useShot({ pose: 'discus', yaw: 60, spin: true, rect: [0.03, 0.09, 0.97, 0.56] });
+  return (
+    <>
+      <Hero title="Dare a friend" back={() => useApp.getState().go({ name: 'you' })} h={80}>
+        <h2 className="cast h1">Set a score first</h2>
+        <p style={{ margin: '8px 0 16px' }}>Finish one workout and your best sets show up here, ready to send.</p>
+        <Btn block size="lg" onClick={() => useApp.getState().go({ name: 'home' })}>Go train</Btn>
+      </Hero>
+      <div className="after"><Paste /></div>
     </>
   );
 }
@@ -198,11 +199,5 @@ function Paste() {
 
 export default function Dare() {
   const incoming = useApp((s) => s.incoming);
-  const go = useApp((s) => s.go);
-  return (
-    <Screen title={incoming ? 'You got dared' : 'Dare a friend'} back={() => go({ name: 'you' })}>
-      <style>{CSS}</style>
-      {incoming ? <Incoming dare={incoming} /> : <><Create /><Paste /></>}
-    </Screen>
-  );
+  return <><style>{CSS}</style>{incoming ? <Incoming dare={incoming} /> : <Create />}</>;
 }

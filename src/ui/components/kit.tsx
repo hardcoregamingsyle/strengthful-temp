@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
 import type { Tier } from '../../types';
 import { Icon, type IconName } from './icons';
 import { sfx } from '../fx/sound';
 import { buzz } from '../fx/haptics';
+import { WORLDS } from '../stage/worlds';
 
-export const TIER_COLOR: Record<Tier, string> = {
-  white: '#F3F1EA', green: '#2FA35F', yellow: '#F5B700', blue: '#3576E8', red: '#E5343D', max: '#E5343D',
-};
-export const TIER_INK: Record<Tier, string> = {
-  white: '#191B1F', green: '#FFFFFF', yellow: '#1B1A14', blue: '#FFFFFF', red: '#FFFFFF', max: '#FFFFFF',
-};
+export const TIER_COLOR = Object.fromEntries(Object.entries(WORLDS).map(([k, w]) => [k, w.bg])) as Record<Tier, string>;
+export const TIER_INK = Object.fromEntries(Object.entries(WORLDS).map(([k, w]) => [k, w.ink])) as Record<Tier, string>;
 
 const tap = () => { sfx('tap'); buzz('light'); };
 
@@ -75,69 +72,64 @@ export function Chip({ on, icon, children, onClick, ...p }: { on?: boolean; icon
   return <button type="button" className="chip" aria-pressed={!!on} {...p} onClick={(e) => { tap(); onClick?.(e); }}>{icon && <Icon name={icon} size={18} />}{children}</button>;
 }
 
-/** Large tappable answer with optional icon and detail line. */
+/** An answer in big type. It fills with ink when chosen. */
 export function Choice({ on, icon, title, detail, onClick }: { on?: boolean; icon?: IconName; title: ReactNode; detail?: ReactNode; onClick?: () => void }) {
   return (
     <button type="button" className="choice" aria-pressed={!!on} onClick={() => { tap(); onClick?.(); }}>
-      {icon && <Icon name={icon} size={26} style={{ color: on ? 'var(--chalk)' : 'var(--dim)' }} />}
+      {icon && <Icon name={icon} size={24} />}
       <span className="grow"><span className="h3" style={{ display: 'block' }}>{title}</span>{detail && <span className="small dim" style={{ display: 'block' }}>{detail}</span>}</span>
-      <span style={{ width: 26, height: 26, borderRadius: 9, flex: 'none', display: 'grid', placeItems: 'center', background: on ? 'var(--chalk)' : 'var(--floor-3)', color: 'var(--floor)', transition: 'background .15s' }}>{on && <Icon name="check" size={18} strokeWidth={3} />}</span>
     </button>
   );
 }
 
-/** Progress bar shaped like a barbell sleeve. value 0..1 */
+/** Progress. value 0..1 */
 export function Sleeve({ value, color, thin, label }: { value: number; color?: string; thin?: boolean; label?: string }) {
   const v = Math.max(0, Math.min(1, value || 0));
   return (
     <div className={`sleeve ${thin ? 'thin' : ''}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v * 100)} aria-label={label}
       style={color ? ({ '--c': color } as CSSProperties) : undefined}>
-      <i style={{ width: v <= 0 ? 0 : `max(${thin ? 8 : 14}px, ${v * 100}%)` }} />
+      <i style={{ width: v <= 0 ? 0 : `max(${thin ? 5 : 10}px, ${v * 100}%)` }} />
     </div>
   );
 }
 
-/** A weight plate seen face-on. The rim fills as a progress ring; content sits in the middle. value 0..1 */
-export function Plate({ value, size = 96, color = 'var(--tier)', children, label, className = '' }: {
+/** A ring that fills. Content sits in the middle. value 0..1 */
+export function Plate({ value, size = 96, color = 'var(--ink)', children, label, className = '' }: {
   value: number; size?: number; color?: string; children?: ReactNode; label?: string; className?: string;
 }) {
-  const v = Math.max(0, Math.min(1, value || 0));
-  const R = 40, C = 2 * Math.PI * R;
+  const v = Math.max(0, Math.min(1, value || 0)), C = 2 * Math.PI * 46;
   return (
     <div className={className} role="img" aria-label={label} style={{ position: 'relative', width: size, height: size, flex: 'none' }}>
-      <svg viewBox="0 0 100 100" width={size} height={size}>
-        <circle cx="50" cy="50" r="49" fill="#111316" />
-        <circle cx="50" cy="50" r={R} fill="none" stroke="var(--floor-3)" strokeWidth="13" />
-        <circle cx="50" cy="50" r={R} fill="none" stroke={color} strokeWidth="13" strokeLinecap="round"
-          strokeDasharray={`${v * C} ${C}`} transform="rotate(-90 50 50)" opacity={v > 0.005 ? 1 : 0} style={{ transition: 'stroke-dasharray .8s var(--ease)' }} />
-        <circle cx="50" cy="50" r="31" fill="var(--floor-2)" />
-        {!children && <><circle cx="50" cy="50" r="11" fill="var(--steel)" /><circle cx="50" cy="50" r="6" fill="#111316" /></>}
+      <svg viewBox="0 0 100 100" width={size} height={size} fill="none" strokeWidth="6">
+        <circle cx="50" cy="50" r="46" stroke="rgb(var(--i) / .18)" />
+        <circle cx="50" cy="50" r="46" stroke={color} strokeLinecap="round" strokeDasharray={`${v * C} ${C}`} transform="rotate(-90 50 50)" opacity={v > 0.005 ? 1 : 0} style={{ transition: 'stroke-dasharray .8s var(--ease)' }} />
       </svg>
       {children && <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', textAlign: 'center' }}>{children}</div>}
     </div>
   );
 }
 
-/** Slider with a chunky plate as the handle. */
+/** A ruler you pull sideways. It has real momentum and clicks on every step. */
 export function Slider({ value, min, max, step = 1, onChange, label, ticks }: {
   value: number; min: number; max: number; step?: number; onChange: (v: number) => void; label: string; ticks?: number[];
 }) {
-  const pct = (v: number) => ((v - min) / (max - min)) * 100;
-  const last = useRef(value);
+  const track = useRef<HTMLDivElement>(null), last = useRef(value), quiet = useRef(0), W = 11;
+  const n = Math.round((max - min) / step) + 1, big = ticks ?? Array.from({ length: n }, (_, i) => min + i * step).filter((v) => v % (step * 5) === 0);
+  useLayoutEffect(() => {
+    const el = track.current!, at = ((value - min) / step) * W;
+    if (Math.round(el.scrollLeft / W) !== Math.round(at / W)) { quiet.current = performance.now() + 120; el.scrollLeft = at; last.current = value; }
+  }, [value, min, step]);
+  const set = (v: number) => { v = Math.max(min, Math.min(max, v)); if (v === last.current) return; last.current = v; sfx('tick'); buzz('light'); onChange(v); };
+  const grab = useRef<{ x: number; s: number } | null>(null);
   return (
-    <div style={{ position: 'relative', height: 58 }} className="slider">
-      <div style={{ position: 'absolute', left: 16, right: 16, top: 15, height: 12, borderRadius: 6, background: '#111316' }}>
-        <div style={{ height: 12, borderRadius: 6, background: 'linear-gradient(#c9ced4,#8b929b 55%,#6c737c)', width: `${pct(value)}%` }} />
-        {ticks?.map((t) => (
-          <span key={t} className="tiny num" style={{ position: 'absolute', left: `${pct(t)}%`, top: 26, transform: 'translateX(-50%)', color: t === value ? 'var(--chalk)' : 'var(--faint)', fontWeight: 600 }}>{t}</span>
-        ))}
-        <span aria-hidden style={{ position: 'absolute', left: `${pct(value)}%`, top: 6, width: 38, height: 38, transform: 'translate(-50%,-50%)', borderRadius: '50%', background: 'var(--tier)', boxShadow: '0 4px 0 var(--tier-edge)', display: 'grid', placeItems: 'center', pointerEvents: 'none' }}>
-          <span style={{ width: 14, height: 14, borderRadius: '50%', background: '#111316', boxShadow: '0 0 0 4px var(--steel)' }} />
-        </span>
+    <div className="ruler">
+      <div className="track" ref={track} onScroll={(e) => { if (performance.now() > quiet.current) set(min + Math.round(e.currentTarget.scrollLeft / W) * step); }}
+        onPointerDown={(e) => { if (e.pointerType === 'mouse') { grab.current = { x: e.clientX, s: e.currentTarget.scrollLeft }; e.currentTarget.setPointerCapture(e.pointerId); e.currentTarget.style.scrollSnapType = 'none'; } }}
+        onPointerMove={(e) => { if (grab.current) e.currentTarget.scrollLeft = grab.current.s - (e.clientX - grab.current.x); }}
+        onPointerUp={(e) => { grab.current = null; e.currentTarget.style.scrollSnapType = ''; }}>
+        <div className="ticks" aria-hidden>{Array.from({ length: n }, (_, i) => { const v = min + i * step; return <i key={v} data-n={big.includes(v) ? v : undefined} />; })}</div>
       </div>
-      <input type="range" aria-label={label} min={min} max={max} step={step} value={value}
-        onChange={(e) => { const v = +e.target.value; if (v !== last.current) { last.current = v; sfx('tick'); buzz('light'); } onChange(v); }}
-        style={{ position: 'absolute', inset: '0 0 14px', width: '100%', height: 44, opacity: 0, margin: 0, cursor: 'pointer' }} />
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => set(+e.target.value)} />
     </div>
   );
 }
@@ -152,14 +144,14 @@ export function Stepper({ value, onChange, min = 0, max = 999, step = 1, unit, l
   const up = () => clearInterval(hold.current);
   useEffect(() => up, []);
   const side = (d: number, icon: IconName, text: string) => (
-    <button type="button" className="btn soft" aria-label={`${text} ${label}`} style={{ width: 64, padding: 0 }}
+    <button type="button" className="btn soft" aria-label={`${text} ${label}`} style={{ width: 68, height: 68, padding: 0 }}
       onPointerDown={() => down(d)} onPointerUp={up} onPointerLeave={up} onPointerCancel={up}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); move(d); } }}><Icon name={icon} /></button>
   );
   return (
     <div className="row between" role="group" aria-label={label}>
       {side(-step, 'minus', 'Less')}
-      <div className="center grow"><span className="cast num" style={{ fontSize: 52 }}>{value}</span>{unit && <span className="dim" style={{ marginLeft: 8, fontWeight: 600 }}>{unit}</span>}</div>
+      <div className="center grow"><span className="cast num" style={{ fontSize: 92, lineHeight: .8 }}>{value}</span>{unit && <span className="h3" style={{ marginLeft: 8 }}>{unit}</span>}</div>
       {side(step, 'plus', 'More')}
     </div>
   );
@@ -169,8 +161,8 @@ export function Toggle({ on, onChange, title, detail }: { on: boolean; onChange:
   return (
     <button type="button" role="switch" aria-checked={on} className="row" style={{ width: '100%', minHeight: 56 }} onClick={() => { tap(); onChange(!on); }}>
       <span className="grow"><span className="h3" style={{ display: 'block' }}>{title}</span>{detail && <span className="small dim" style={{ display: 'block' }}>{detail}</span>}</span>
-      <span style={{ width: 54, height: 32, borderRadius: 16, background: on ? 'var(--green)' : '#111316', position: 'relative', flex: 'none', transition: 'background .2s' }}>
-        <span style={{ position: 'absolute', top: 4, left: on ? 26 : 4, width: 24, height: 24, borderRadius: '50%', background: on ? '#fff' : 'var(--steel)', transition: 'left .2s var(--spring)' }} />
+      <span style={{ width: 54, height: 32, borderRadius: 16, background: on ? 'var(--ink)' : 'rgb(var(--i) / .22)', position: 'relative', flex: 'none', transition: 'background .2s' }}>
+        <span style={{ position: 'absolute', top: 4, left: on ? 26 : 4, width: 24, height: 24, borderRadius: '50%', background: on ? 'var(--on)' : 'var(--ink)', transition: 'left .2s var(--spring)' }} />
       </span>
     </button>
   );
@@ -178,10 +170,10 @@ export function Toggle({ on, onChange, title, detail }: { on: boolean; onChange:
 
 export function Segmented<T extends string | number>({ value, options, onChange, label }: { value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} style={{ display: 'grid', gridTemplateColumns: `repeat(${options.length}, 1fr)`, gap: 4, padding: 4, background: '#111316', borderRadius: 16 }}>
+    <div role="radiogroup" aria-label={label} style={{ display: 'grid', gridTemplateColumns: `repeat(${options.length}, 1fr)`, gap: 0, padding: 4, background: 'var(--wash)', borderRadius: 99 }}>
       {options.map((o) => (
         <button key={String(o.value)} type="button" role="radio" aria-checked={o.value === value} onClick={() => { tap(); onChange(o.value); }}
-          style={{ minHeight: 44, borderRadius: 12, textAlign: 'center', fontWeight: 650, fontSize: 15, background: o.value === value ? 'var(--chalk)' : 'transparent', color: o.value === value ? 'var(--floor)' : 'var(--dim)', transition: 'background .15s' }}>{o.label}</button>
+          style={{ minHeight: 46, borderRadius: 99, textAlign: 'center', fontWeight: 700, fontSize: 16, background: o.value === value ? 'var(--ink)' : 'transparent', color: o.value === value ? 'var(--on)' : 'var(--ink)', transition: 'background .2s' }}>{o.label}</button>
       ))}
     </div>
   );

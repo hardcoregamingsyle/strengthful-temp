@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PATTERNS, type Pattern } from '../../../types';
 import { initBrain, nextUnlock, strengthScore } from '../../../engine';
-import { PATTERN_LABEL } from '../../../data/exercises';
-import { abilities, useApp } from '../../../store/store';
-import { Btn, CountUp, Sleeve } from '../../components/kit';
-import Barbell from '../../components/Barbell';
+import { useApp } from '../../../store/store';
+import { Btn, Sleeve } from '../../components/kit';
+import { Behind, Mega } from '../../stage';
 import { sfx } from '../../fx/sound';
 import { buzz } from '../../fx/haptics';
 import { burst } from '../../fx/particles';
@@ -25,11 +24,12 @@ export function Reveal({ draft, total, back }: { draft: Draft; total: number; ba
       .map((p) => nextUnlock(brain, p, profile.equipment.filter(Boolean), now))
       .filter((u) => u !== null && !u.exercise.avoidIf?.some((s) => profile.sore.includes(s)))
       .sort((a, b) => (a!.need - a!.have) - (b!.need - b!.have))[0] ?? null;
-    return { profile, assessment, brain, next, ability: abilities(brain, now), score: Math.round(strengthScore(brain, now)) };
+    return { profile, assessment, brain, next, score: Math.round(strengthScore(brain, now)) };
   }, [draft]);
 
-  // The bar loads itself plate by plate; this marks the moment the last one lands.
-  const [done, setDone] = useState(false);
+  // The number climbs behind the statue, then it lands.
+  const [done, setDone] = useState(false), [n, setN] = useState(0);
+  useEffect(() => { const t0 = performance.now(); let id = 0; const f = (t: number) => { const k = Math.min(1, (t - t0) / 2200); setN(Math.round(made.score * (1 - (1 - k) ** 3))); if (k < 1) id = requestAnimationFrame(f); }; id = requestAnimationFrame(f); return () => cancelAnimationFrame(id); }, [made.score]);
   useEffect(() => {
     const t = setTimeout(() => {
       setDone(true); sfx('level'); buzz('success'); say(`You start at ${made.score}.`);
@@ -43,26 +43,20 @@ export function Reveal({ draft, total, back }: { draft: Draft; total: number; ba
   const eta = u ? u.etaDays ?? Math.max(5, Math.round((u.need - u.have) / (0.05 * made.profile.daysPerWeek))) : 0;
 
   return (
-    <Frame done={total} total={total} back={back}
+    <Frame done={total} total={total} back={back} scene={{ pose: done ? 'proud' : 'stand', rect: [0.04, 0.09, 0.96, 0.56], spin: true }}
+      title={`${made.profile.name ? `${made.profile.name}, you` : 'You'} start at ${done ? made.score : '...'}`}
       footer={<Btn size="lg" block silent onClick={() => {
         sfx('go'); buzz('heavy'); if (!calm) burst('spark', innerWidth / 2, innerHeight - 80, 2);
         clearDraft(); finish(made.profile, made.assessment);
       }}>Save my start</Btn>}>
-      <div>
-        <h1 className="cast h2">{made.profile.name ? `${made.profile.name}, you start at` : 'You start at'}</h1>
-        <div className="row" style={{ alignItems: 'baseline' }}>
-          <CountUp value={made.score} ms={2200} className="cast ob-score" />
-          <span className="h3 dim">MAX is 100</span>
-        </div>
-      </div>
-      <Barbell ability={made.ability} score={made.score} animate />
-      <p className="small dim" aria-live="polite">{done ? 'Six plates, one for each way you move. Every session makes them bigger.' : 'Loading your bar'}</p>
+      <Behind><Mega top={0.115} h={0.40}>{n}</Mega></Behind>
+      <p aria-live="polite">{done ? 'MAX is 100. This statue is you: every session carves it a little sharper.' : 'Measuring you up'}</p>
       {u && (
-        <section className="panel stack">
-          <h2 className="h3">First unlock: {u.exercise.name}</h2>
+        <div className="stack" style={{ gap: 8, marginTop: 4 }}>
+          <p className="h3">First unlock: {u.exercise.name}, about {eta} days away</p>
           <Sleeve value={u.pct / 100} label={`Progress to ${u.exercise.name}`} />
-          <p className="small dim">About {eta} days away if you keep your {made.profile.daysPerWeek} a week. It is a rough guess and gets sharper as you train.</p>
-        </section>
+          <p className="small">A rough guess. It gets sharper as you train.</p>
+        </div>
       )}
     </Frame>
   );

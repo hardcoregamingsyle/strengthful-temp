@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Btn, Screen, toast } from '../ui/components/kit';
 import { GoogleMark } from '../ui/components/icons';
 import { useApp } from '../store/store';
+import { useShot } from '../ui/stage';
 import { authMessage, resetPassword, signInEmail, signInGoogle, signUpEmail, useAuth } from './auth';
 
 type Mode = 'up' | 'in' | 'reset';
@@ -17,6 +18,8 @@ export default function AuthScreen() {
   const [busy, setBusy] = useState<null | 'google' | 'email'>(null);
   const [err, setErr] = useState('');
 
+  useShot({ pose: 'proud', focus: 'bust', yaw: -18, rect: [0.42, 0.05, 1.02, 0.36] });
+
   const run = async (kind: 'google' | 'email', f: () => Promise<void>) => {
     setBusy(kind); setErr('');
     try { await f(); } catch (e) { setErr(authMessage(e)); }
@@ -30,14 +33,15 @@ export default function AuthScreen() {
 
   const title = mode === 'up' ? `Save your start${profile?.name ? `, ${profile.name}` : ''}` : mode === 'in' ? 'Welcome back' : 'New password';
   return (
-    <Screen full title={title} back={!profile ? () => ask(false) : mode === 'reset' ? () => setMode('in') : undefined}>
-      <p className="dim">
+    <Screen full back={!profile ? () => ask(false) : mode === 'reset' ? () => setMode('in') : undefined}>
+      <h1 className="cast h1" style={{ minHeight: '17dvh', maxWidth: '58%', display: 'flex', alignItems: 'flex-end' }}>{title}</h1>
+      <p>
         {mode === 'up' ? 'Make an account so your strength, streak and plan are never lost, even if you change phones.'
           : mode === 'in' ? 'Sign in and pick up where you left off.' : 'We will email you a link to set a new one.'}
       </p>
       {mode !== 'reset' && (
         <button type="button" className="btn block lg" disabled={!!busy} onClick={() => run('google', signInGoogle)}
-          style={{ background: '#fff', color: '#1f1f1f', boxShadow: '0 5px 0 #b9b6ab' }}>
+          style={{ background: '#fff', color: '#1f1f1f' }}>
           <GoogleMark /> {busy === 'google' ? 'Opening Google' : 'Continue with Google'}
         </button>
       )}
@@ -50,10 +54,10 @@ export default function AuthScreen() {
             <span style={{ position: 'relative' }}>
               <input className="field" type={show ? 'text' : 'password'} name="password" minLength={6} required style={{ paddingRight: 76 }}
                 autoComplete={mode === 'up' ? 'new-password' : 'current-password'} value={pass} onChange={(e) => setPass(e.target.value)} />
-              <button type="button" onClick={() => setShow(!show)} aria-pressed={show} className="small dim" style={{ position: 'absolute', right: 4, top: 6, height: 44, padding: '0 14px', fontWeight: 600 }}>{show ? 'Hide' : 'Show'}</button>
+              <button type="button" onClick={() => setShow(!show)} aria-pressed={show} className="small dim" style={{ position: 'absolute', right: 8, top: 8, height: 44, padding: '0 16px', fontWeight: 700 }}>{show ? 'Hide' : 'Show'}</button>
             </span></label>
         )}
-        {err && <p role="alert" style={{ color: '#ff8a8f', fontWeight: 600 }}>{err}</p>}
+        {err && <p role="alert" style={{ fontWeight: 700, background: 'var(--sheet)', padding: '12px 20px', borderRadius: 26 }}>{err}</p>}
         <Btn type="submit" block size="lg" disabled={!!busy}>{busy === 'email' ? 'One moment' : mode === 'up' ? 'Create account' : mode === 'in' ? 'Sign in' : 'Send the link'}</Btn>
       </form>
       <div className="center">

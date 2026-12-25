@@ -509,6 +509,8 @@ export interface Settings {
   quiet: boolean;
   /** turns off chests, combos and countdowns for people who want calm */
   calm: boolean;
+  /** the statue wears a training top */
+  top?: boolean;
 }
 
 /* ---------------------------------------------------------------- science */

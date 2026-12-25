@@ -29,11 +29,11 @@ export function useTest({ exercise, value, start, unit, onSave }: {
       {typing
         ? <Btn size="lg" block onClick={() => onSave(n)}>Save {n} {unit === 'seconds' ? 'seconds' : n === 1 ? 'rep' : 'reps'}</Btn>
         : <>
-          {exercise.camera && <Btn size="lg" block icon="camera" onClick={() => setCamera(true)}>Count me with the camera</Btn>}
+          {exercise.camera && <Btn size="lg" block onClick={() => setCamera(true)}>Count me with the camera</Btn>}
           <Btn kind="soft" block onClick={() => setTyping(true)}>I know my number</Btn>
         </>}
       <div className="row between">
-        {typing && exercise.camera ? <Btn kind="bare" icon="camera" onClick={() => setCamera(true)}>Use the camera</Btn> : <span />}
+        {typing && exercise.camera ? <Btn kind="bare" onClick={() => setCamera(true)}>Use the camera</Btn> : <span />}
         <Btn kind="bare" onClick={() => onSave(null)}>Not sure</Btn>
       </div>
     </>

@@ -6,8 +6,9 @@ import { Btn, IconBtn, Sleeve } from '../../components/kit';
 import { sfx, setSound, unlockAudio } from '../../fx/sound';
 import { buzz } from '../../fx/haptics';
 import { say, hush, setVoice } from '../../fx/voice';
-import { heat, repFeel, tracker, type SetResult } from './feel';
+import { repFeel, tracker, type SetResult } from './feel';
 import { WK_CSS } from './style';
+import { useShot } from '../../stage';
 
 export interface CoachCameraProps {
   exercise: Exercise;
@@ -37,6 +38,9 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
   const [status, setStatus] = useState<PoseStatus>(exercise.camera ? 'loading' : 'failed');
   const [progress, setProgress] = useState(0);
   const [mirror, setMirror] = useState(true);
+  /** Landscape feed on a tall screen: show all of it, so people can see their whole body. */
+  const [wide, setWide] = useState<number | null>(null);
+  useShot({ pose: 'stand', hidden: true });
   const [demo, setDemo] = useState(false);
   const [st, setSt] = useState<CoachState>(IDLE);
   const [count, setCount] = useState<number | null>(null);
@@ -94,7 +98,9 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
       const c = canvas.current;
       if (c) {
         if (c.width !== c.clientWidth || c.height !== c.clientHeight) { c.width = c.clientWidth; c.height = c.clientHeight; }
-        drawSkeleton(c.getContext('2d')!, frame, s, { width: c.width, height: c.height, mirror: cam.facing === 'user', cover: true });
+        const fit = frame.aspect > 1.05 && innerHeight > innerWidth ? frame.aspect : null;
+        setWide((w) => (w === fit ? w : fit));
+        drawSkeleton(c.getContext('2d')!, frame, s, { width: c.width, height: c.height, mirror: cam.facing === 'user', cover: !fit });
       }
       const now = performance.now(), t = props.current.target;
       if (!r.live) {
@@ -155,13 +161,15 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
   const toggleSound = () => { setSound(!sound); setVoice(!sound); setSettings({ sound: !sound, voice: !sound }); };
 
   return (
-    <div className="wk-full" role="group" aria-label={`Camera coach, ${exercise.name}`}>
+    <div className="wk-full wk-cam" role="group" aria-label={`Camera coach, ${exercise.name}`}>
       <style>{WK_CSS}</style>
-      {!demo && <video ref={video} className="wk-layer" playsInline muted style={{ objectFit: 'cover', transform: mirror ? 'scaleX(-1)' : undefined, opacity: blocked ? 0 : 1 }} />}
-      <canvas ref={canvas} className="wk-layer" aria-hidden style={demo ? { objectFit: 'contain' } : undefined} />
+      <div className="wk-layer" style={wide && !demo ? { inset: 'auto 0', top: '50%', height: 'auto', aspectRatio: wide, transform: 'translateY(-54%)' } : undefined}>
+        {!demo && <video ref={video} className="wk-layer" playsInline muted style={{ objectFit: 'cover', transform: mirror ? 'scaleX(-1)' : undefined, opacity: blocked ? 0 : 1 }} />}
+        <canvas ref={canvas} className="wk-layer" aria-hidden style={demo ? { objectFit: 'contain' } : undefined} />
+      </div>
 
       <div className="wk-pad" style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        <div className="row wk-shade" style={{ padding: '6px 6px 6px 14px' }}>
+        <div className="row wk-shade" style={{ padding: '6px 8px 6px 22px' }}>
           <div className="grow">
             <div className="h3">{exercise.name}</div>
             <div className="small dim">{demo ? 'Demo, nothing is recorded' : headline ?? (target ? `Target ${target}${hold ? ' seconds' : ' reps'}` : 'Do as many good ones as you can')}</div>
@@ -177,7 +185,7 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
             <p className="dim">{status === 'denied' ? 'To let the coach see you, allow the camera in your settings. You can also count your own reps.'
               : status === 'nocamera' ? 'That is fine. Count your own reps and the session works the same.' : 'Check your connection and try again, or count your own reps.'}</p>
             <Btn size="lg" block onClick={onCancel}>Count myself</Btn>
-            {exercise.camera && <Btn kind="soft" block icon="play" onClick={() => { setSt(IDLE); setDemo(true); }}>Watch the coach work</Btn>}
+            {exercise.camera && <Btn kind="soft" block onClick={() => { setSt(IDLE); setDemo(true); }}>Watch the coach work</Btn>}
           </div>
         ) : (
           <>
@@ -188,28 +196,28 @@ export default function CoachCamera({ exercise, target, onDone, onCancel, onRep,
             )}
             {!loading && (
               <div style={{ marginTop: 8 }}>
-                <div ref={num} key={shown} className="cast num wk-giant bump" style={{ color: golden && golden === shown ? 'var(--yellow)' : hit ? 'var(--tier)' : 'var(--chalk)', width: 'fit-content' }}>{shown}</div>
+                <div ref={num} key={shown} className="cast num wk-giant bump" style={{ color: golden && golden === shown ? 'var(--pop)' : '#fff', width: 'fit-content' }}>{shown}</div>
                 {golden > 0 && golden === shown && <div className="cast h2 pop" style={{ color: 'var(--yellow)' }}>Golden rep</div>}
-                {!calm && live && tracker.combo >= 2 && <div className="cast h2" style={{ color: heat(tracker.combo), textShadow: '0 2px 8px #000' }}>{tracker.combo} in a row</div>}
+                {!calm && live && tracker.combo >= 2 && <div className="cast h2" style={{ textShadow: '0 2px 8px #000' }}>{tracker.combo} in a row</div>}
                 {ghost && <div className="h3" style={{ textShadow: '0 2px 8px #000' }}>{shown > ghost.score ? `You passed ${ghost.name}` : `${ghost.name} did ${ghost.score}`}</div>}
               </div>
             )}
-            {count !== null && count > 0 && <div key={count} className="cast pop center" style={{ position: 'absolute', left: 0, right: 0, top: '36%', fontSize: 200, color: 'var(--tier)', textShadow: '0 6px 30px #000' }}>{count}</div>}
+            {count !== null && count > 0 && <div key={count} className="cast pop center" style={{ position: 'absolute', left: 0, right: 0, top: '36%', fontSize: 340, lineHeight: .74, color: '#fff', textShadow: '0 2px 40px rgb(0 0 0 / .6)' }}>{count}</div>}
 
             <div className="stack" style={{ marginTop: 'auto' }}>
               {loading ? (
-                <div className="wk-shade stack" style={{ padding: 16 }} role="status">
+                <div className="wk-shade stack" style={{ padding: 22 }} role="status">
                   <div className="cast h2">{status === 'loading' ? 'Opening the camera' : 'Getting your coach ready'}</div>
                   <Sleeve value={status === 'model' ? progress : 0.05} label="Coach model loading" />
                   <div className="small dim">{status === 'model' ? `${Math.round(progress * 100)} percent. ` : ''}Video never leaves this phone.</div>
                 </div>
               ) : (
-                <div className="wk-shade" style={{ padding: 16 }} aria-live="polite">
+                <div className="wk-shade" style={{ padding: '18px 22px' }} aria-live="polite">
                   <div className="cast h2" style={{ color: st.cueKind === 'fix' ? 'var(--yellow)' : 'var(--chalk)' }}>
                     {st.cue ?? (hit ? (hold ? 'Target. Keep holding' : 'Target hit. 2 more?') : live ? exercise.cues[1] : 'Get into position')}
                   </div>
                   {!live && !demo && <div className="small dim" style={{ marginTop: 6 }}>{setupHint(exercise)} Video never leaves this phone.</div>}
-                  {(live || demo) && <div className="row small" style={{ marginTop: 10 }}><span>Form</span><div className="grow"><Sleeve thin value={st.form / 100} color={st.form >= 70 ? 'var(--green)' : 'var(--yellow)'} label="Form score" /></div><span className="num">{Math.round(st.form)}</span></div>}
+                  {(live || demo) && <div className="row small" style={{ marginTop: 10 }}><span>Form</span><div className="grow"><Sleeve thin value={st.form / 100} label="Form score" /></div><span className="num">{Math.round(st.form)}</span></div>}
                 </div>
               )}
               {demo ? <Btn size="lg" block onClick={onCancel}>Count myself</Btn>

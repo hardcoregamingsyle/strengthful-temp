@@ -8,7 +8,7 @@ import { sfx, unlockAudio } from '../fx/sound';
 import { buzz } from '../fx/haptics';
 import { say, hush } from '../fx/voice';
 import { burst } from '../fx/particles';
-import { DemoFigure } from '../figure';
+import { Behind, Mega, Pad, useShot } from '../stage';
 import CoachCamera from './workout/CoachCamera';
 import TapCounter from './workout/TapCounter';
 import Rest from './workout/Rest';
@@ -35,6 +35,8 @@ export default function Workout() {
 
   const step = active?.plan.steps[active.index];
   const finished = !!active && !step;
+  const move = step && byId(step.exerciseId);
+  useShot(!move || mode === 'doing' || mode === 'rest' ? null : mode === 'rate' ? { pose: 'proud', rect: [0.05, 0.09, 0.95, 0.56], spin: true } : { pose: move.anim, muscles: move.muscles, spin: true, rect: [0.03, 0.10, 0.97, mode === 'switch' ? 0.70 : 0.555] });
 
   useEffect(() => { if (finished) useApp.getState().endSession(); }, [finished]);
   useEffect(() => {
@@ -124,56 +126,57 @@ export default function Workout() {
   const guess: Effort = !result ? 2 : (result.slowdown ?? 0) > 0.35 || result.done < step.target ? 3 : result.source === 'camera' && (result.slowdown ?? 0) < 0.08 && result.done > step.target ? 1 : 2;
 
   return (
-    <main className="screen full" style={{ gap: 14, height: '100dvh', overflow: 'auto' }}>
+    <main className="poster full">
       <style>{WK_CSS}</style>
       <header className="row" style={{ gap: 8 }}>
-        <IconBtn icon="x" label="End session" onClick={() => setSheet('close')} style={{ marginLeft: -10 }} />
+        <IconBtn icon="x" label="End session" onClick={() => setSheet('close')} style={{ marginLeft: -12 }} />
         <div className="wk-segs" role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={active.plan.steps.length} aria-valuenow={active.index}>
           {active.plan.steps.map((s, i) => <i key={s.id} className={`${i < active.index ? 'done' : i === active.index ? 'now' : ''} ${s.block === 'warmup' || s.block === 'cooldown' ? 's' : ''}`} />)}
         </div>
-        <span className="num small" style={{ fontWeight: 700 }} aria-label="Time left">{fmtTime(timeLeft)}</span>
-        <IconBtn icon="swap" label="Swap this exercise" onClick={() => setSheet('swap')} style={{ marginRight: -10 }} />
+        <span className="num h3" aria-label="Time left">{fmtTime(timeLeft)}</span>
+        <IconBtn icon="swap" label="Swap this exercise" onClick={() => setSheet('swap')} style={{ marginRight: -12 }} />
       </header>
 
       {mode === 'rest' ? (
         <Rest seconds={rest.sec} next={step} banked={rest.xp} calm={calm} onDone={() => setMode('brief')} />
       ) : mode === 'rate' && result ? (
         <>
-          <div style={{ marginTop: 'auto' }}>
-            <div className="cast num" style={{ fontSize: 120, lineHeight: 0.9, color: 'var(--tier)' }}>{result.done}</div>
-            <div className="h3">{unit} of {ex.name}{result.form !== null ? `, form ${result.form}` : ''}</div>
-          </div>
-          <h1 className="cast h1" style={{ marginTop: 'auto' }}>How did that feel?</h1>
-          <div className="stack">
+          <Behind><Mega top={0.12} h={0.36}>{result.done}</Mega></Behind>
+          <Pad />
+          <section className="stack">
+            <p className="h3">{result.done} {unit} of {ex.name}{result.form !== null ? `, form ${result.form}` : ''}</p>
+            <h1 className="cast h1">How did that feel?</h1>
             {([[1, 'Easy, had lots left'], [2, 'Just right'], [3, 'Nearly failed']] as const).map(([v, t]) => (
               <Choice key={v} on={guess === v} title={t} onClick={() => record(result, v)} />
             ))}
-          </div>
+          </section>
         </>
       ) : mode === 'switch' ? (
         <>
-          <h1 className="cast wk-name" style={{ marginTop: 'auto' }}>Switch sides</h1>
-          <p className="dim">{first?.done} {unit} on the first side. Match it on the other.</p>
-          <div className="wk-fig"><DemoFigure anim={ex.anim} /></div>
-          <Btn size="lg" block onClick={start}>Start second side</Btn>
+          <Behind><Mega top={0.12} h={0.36}>{first?.done ?? 0}</Mega></Behind>
+          <Pad />
+          <section className="stack">
+            <h1 className="cast h1">Switch sides</h1>
+            <p>{first?.done} {unit} on the first side. Match it on the other.</p>
+            <Btn size="lg" block onClick={start}>Start second side</Btn>
+          </section>
         </>
       ) : (
         <>
-          <div className="slidein" key={step.id}>
-            <h1 className="cast wk-name">{ex.name}</h1>
-            <div className="row between wrap" style={{ marginTop: 8 }}>
-              <div><span className="cast num wk-mid" style={{ color: 'var(--tier)' }}>{step.target}</span> <span className="h3">{unit}{ex.unilateral ? ' each side' : ''}</span></div>
-              <span className="h3 dim">{setLabel}</span>
+          <Behind><Mega top={0.115} h={0.37}>{step.target}</Mega></Behind>
+          <Pad />
+          <section className="stack" style={{ gap: 14 }}>
+            <div className="slidein" key={step.id}>
+              <p className="h3">{step.target} {unit}{ex.unilateral ? ' each side' : ''}, {setLabel.toLowerCase()}</p>
+              <h1 className="cast wk-name">{ex.name}</h1>
+              <p className="small" style={{ marginTop: 8 }}>{dare ? `${dare.name} did ${dare.score}. Beat it with good form.` : `${ex.cues.join('. ')}.`}</p>
             </div>
-            <p className="small dim">{dare ? `${dare.name} did ${dare.score}. Beat it with good form.` : step.reason}</p>
-          </div>
-          <div className="wk-fig"><DemoFigure anim={ex.anim} title={`${ex.name} demonstration`} /></div>
-          <ul className="stack" style={{ gap: 4 }}>{ex.cues.map((c) => <li key={c} className="h3">{c}</li>)}</ul>
-          {canCamera && <Segmented<Count> label="How to count" value={count} onChange={choose} options={[{ value: 'camera', label: 'Camera coach' }, { value: 'tap', label: 'Count myself' }]} />}
-          <Btn size="lg" block icon={how === 'camera' ? 'camera' : 'play'} onClick={start}>
-            {how === 'camera' ? 'Start with camera' : !rated && ex.mode === 'hold' ? 'Start timer' : ex.mode === 'hold' ? 'Start hold' : 'Start set'}
-          </Btn>
-          {!rated && <Btn kind="bare" onClick={() => useApp.getState().skipStep()}>Skip this one</Btn>}
+            {canCamera && <Segmented<Count> label="How to count" value={count} onChange={choose} options={[{ value: 'camera', label: 'Camera coach' }, { value: 'tap', label: 'Count myself' }]} />}
+            <Btn size="lg" block onClick={start}>
+              {how === 'camera' ? 'Start with camera' : !rated && ex.mode === 'hold' ? 'Start timer' : ex.mode === 'hold' ? 'Start hold' : 'Start set'}
+            </Btn>
+            {!rated && <Btn kind="bare" onClick={() => useApp.getState().skipStep()}>Skip this one</Btn>}
+          </section>
         </>
       )}
 

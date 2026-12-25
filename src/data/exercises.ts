@@ -105,14 +105,14 @@ export const PATTERN_LABEL: Record<Pattern, string> = {
   push: 'Push', pull: 'Pull', legs: 'Legs', core: 'Core', posture: 'Posture', engine: 'Engine',
 };
 
-/** Olympic plate colours as ranks. */
+/** What your statue is made of. */
 export const TIERS: { tier: Tier; from: number; label: string; kg: string }[] = [
-  { tier: 'white', from: 0, label: 'White', kg: '5' },
-  { tier: 'green', from: 20, label: 'Green', kg: '10' },
-  { tier: 'yellow', from: 40, label: 'Yellow', kg: '15' },
-  { tier: 'blue', from: 60, label: 'Blue', kg: '20' },
-  { tier: 'red', from: 80, label: 'Red', kg: '25' },
-  { tier: 'max', from: 97, label: 'MAX', kg: 'MAX' },
+  { tier: 'white', from: 0, label: 'Clay', kg: '5' },
+  { tier: 'green', from: 20, label: 'Plaster', kg: '10' },
+  { tier: 'yellow', from: 40, label: 'Stone', kg: '15' },
+  { tier: 'blue', from: 60, label: 'Bronze', kg: '20' },
+  { tier: 'red', from: 80, label: 'Steel', kg: '25' },
+  { tier: 'max', from: 97, label: 'Gold', kg: 'MAX' },
 ];
 
 export function tierOf(ability: number): Tier {

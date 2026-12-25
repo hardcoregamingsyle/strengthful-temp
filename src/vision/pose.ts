@@ -33,10 +33,11 @@ async function loadModel(progress: (p: number) => void): Promise<Uint8Array> {
   try {
     const res = await fetch(new URL(LOCAL, document.baseURI).href);
     const type = res.headers.get('content-type') ?? '';
-    if (res.ok && !type.includes('text/html') && Number(res.headers.get('content-length')) > 1_000_000) {
-      return download(res, progress);
-    }
-    void res.body?.cancel();
+    // The Android shell sends no content-length, so judge by the bytes themselves.
+    if (res.ok && !type.includes('text/html')) {
+      const bytes = await download(res, progress);
+      if (bytes.length > 1_000_000) return bytes;
+    } else void res.body?.cancel();
   } catch { /* not bundled, use the cached or remote copy */ }
   const cache = typeof caches !== 'undefined' ? await caches.open(CACHE).catch(() => null) : null;
   const hit = await cache?.match(REMOTE);

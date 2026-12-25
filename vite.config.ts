@@ -3,8 +3,6 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 
-// `npm run phone` sets PHONE=1: phones only allow camera and motion sensors over https.
-const phone = process.env.PHONE === '1';
 
 /** Development only: lets the app start while the sign-in packages are still installing. */
 const standIn: Plugin = {
@@ -16,10 +14,11 @@ const standIn: Plugin = {
   load: (id) => (id === '\0missing-package' ? 'export default {}' : null),
 };
 
-export default defineConfig({
+// `npm run phone`: phones only allow camera and motion sensors over https.
+export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [standIn, react(), ...(phone ? [basicSsl()] : [])],
+  plugins: [standIn, react(), ...(mode === 'phone' ? [basicSsl()] : [])],
   build: { target: 'es2022', chunkSizeWarningLimit: 900 },
   server: { port: 5173 },
   test: { include: ['tests/**/*.test.ts'], environment: 'node' },
-} as any);
+} as any));

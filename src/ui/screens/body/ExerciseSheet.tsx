@@ -2,7 +2,9 @@ import { useMemo } from 'react';
 import type { Exercise, SessionPlan, SessionStep } from '../../../types';
 import { EXERCISES, ladder } from '../../../data/exercises';
 import * as engine from '../../../engine';
-import { DemoFigure, MUSCLE_LABEL } from '../../figure';
+import { MUSCLE_LABEL } from '../../figure';
+import { tierOf } from '../../../data/exercises';
+import { Still } from '../../stage';
 import { Btn, Sheet, plural } from '../../components/kit';
 import { sfx } from '../../fx/sound';
 import { useApp, uid, abilities } from '../../../store/store';
@@ -54,8 +56,8 @@ function Body({ ex }: { ex: Exercise }) {
 
   return (
     <>
-      <div style={{ background: 'var(--floor)', borderRadius: 'var(--r)', height: 230, display: 'grid', placeItems: 'center', overflow: 'hidden', flex: 'none' }}>
-        <DemoFigure anim={ex.anim} size={220} title={ex.name} />
+      <div style={{ display: 'flex', margin: '0 calc(var(--pad) * -1)', flex: 'none' }}>
+        {[0, 0.5].map((still) => <Still key={still} tier={tierOf(ex.level)} shot={{ pose: ex.anim, still, muscles: ex.muscles }} w="50%" h={210} />)}
       </div>
       <p>{ex.why}</p>
       <ul className="stack" style={{ gap: 6 }}>
@@ -63,18 +65,18 @@ function Body({ ex }: { ex: Exercise }) {
       </ul>
       <p className="small dim">Works your {Object.entries(ex.muscles).sort((a, b) => b[1]! - a[1]!).map(([m]) => MUSCLE_LABEL[m as keyof typeof MUSCLE_LABEL].toLowerCase()).join(', ')}.</p>
       <div className="row" style={{ alignItems: 'baseline' }}>
-        <span className="cast num" style={{ fontSize: 48 }}>{max}</span>
+        <span className="cast num" style={{ fontSize: 84, lineHeight: 0.8 }}>{max}</span>
         <span className="dim grow">{unit === 'sec' ? 'seconds' : max === 1 ? 'rep' : 'reps'}{side} is our guess for your best set right now</span>
       </div>
       {missing.length > 0 && <p className="small dim">You need {missing.map((q) => GEAR[q]).join(' and ')} for this one.</p>}
       {sore ? (
-        <p className="panel" style={{ background: 'var(--floor-3)' }}>You told us a spot hurts that this move loads. Skip it for now and pick another.</p>
+        <p>You told us a spot hurts that this move loads. Skip it for now and pick another.</p>
       ) : busy ? (
         <Btn block size="lg" onClick={() => go({ name: 'workout' })}>Finish your open workout</Btn>
       ) : reach ? (
-        <Btn block size="lg" icon="play" onClick={start}>Try it now, {plural(sets, 'set')}</Btn>
+        <Btn block size="lg" onClick={start}>Try it now, {plural(sets, 'set')}</Btn>
       ) : (
-        <p className="panel" style={{ background: 'var(--floor-3)' }}>
+        <p>
           <span className="h3" style={{ display: 'block' }}>Not yet. {first ? `Master ${first.name.toLowerCase()} first.` : 'Build the steps below first.'}</span>
           <span className="small dim">It opens up as you get stronger.</span>
         </p>

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Exercise } from '../../../types';
 import { useApp } from '../../../store/store';
-import { Btn, IconBtn, Plate } from '../../components/kit';
+import { Btn, IconBtn } from '../../components/kit';
+import { Behind, Mega, useShot } from '../../stage';
 import { sfx, unlockAudio } from '../../fx/sound';
 import { buzz } from '../../fx/haptics';
 import { say, hush } from '../../fx/voice';
 import { burst } from '../../fx/particles';
-import { DemoFigure } from '../../figure';
-import { heat, repFeel, tracker, type SetResult } from './feel';
+import { repFeel, tracker, type SetResult } from './feel';
 import { WK_CSS } from './style';
 
 export default function TapCounter({ exercise, target, onDone, onCancel, headline, ghost, timed }: {
@@ -30,6 +30,8 @@ export default function TapCounter({ exercise, target, onDone, onCancel, headlin
   const sec = startAt ? Math.max(0, Math.floor((now - startAt) / 1000)) : 0;
   const value = hold ? sec : n;
   const hit = value >= target;
+
+  useShot({ pose: exercise.anim, muscles: exercise.muscles, rect: [0.03, 0.10, 0.97, 0.70], beat: hold || timed ? undefined : n });
 
   const finish = (v = value) => {
     if (done.current) return;
@@ -70,44 +72,35 @@ export default function TapCounter({ exercise, target, onDone, onCancel, headlin
 
   useEffect(() => () => { hush(); }, []);
 
-  const face = (
-    <>
-      <span ref={plate} className="wk-plate">
-        <Plate value={value / target} size={Math.min(300, innerWidth - 60)}>
-          <span>
-            <span key={value + lead * 1000} className={`cast num bump`} style={{ display: 'block', fontSize: 104, color: golden && golden === value ? 'var(--yellow)' : undefined }}>{lead || value}</span>
-            <span className="dim" style={{ fontWeight: 650 }}>{lead ? 'get set' : `of ${target}${hold ? ' seconds' : ''}`}</span>
-          </span>
-        </Plate>
-      </span>
-      <span style={{ minHeight: 56, display: 'block' }} aria-live="polite">
-        <span className="cast h2" style={{ display: 'block', color: golden && golden === value ? 'var(--yellow)' : undefined }}>
-          {golden && golden === value ? 'Golden rep' : hit ? (hold ? 'Target. Keep going if you can' : 'Target hit. 2 more?') : hold ? (startAt ? exercise.cues[0] : 'Get into position') : n === 0 ? 'Tap anywhere for each rep' : exercise.cues[n % 3]}
-        </span>
-        {!calm && !hold && tracker.combo >= 2 && n > 0 && <span className="h3" style={{ display: 'block', color: heat(tracker.combo) }}>{tracker.combo} in a row</span>}
-        {ghost && <span className="h3" style={{ display: 'block' }}>{value > ghost.score ? `You passed ${ghost.name}` : `${ghost.name} did ${ghost.score}`}</span>}
-      </span>
-    </>
-  );
-
+  const gold = golden > 0 && golden === value;
   return (
     <div className="wk-full wk-pad" role="group" aria-label={exercise.name}>
       <style>{WK_CSS}</style>
-      <div className="row">
-        <div style={{ width: 64, height: 64, flex: 'none' }}><DemoFigure anim={exercise.anim} size={64} /></div>
-        <div className="grow"><h1 className="cast h2">{exercise.name}</h1>{headline && <div className="small dim">{headline}</div>}</div>
+      <Behind><Mega top={0.115} h={0.46} fill={0.98} style={{ color: gold ? 'var(--pop)' : undefined, opacity: hold && startAt === null ? 0.35 : 1 }}>{lead || value || (hold ? target : 0)}</Mega></Behind>
+      <div className="row between" style={{ position: 'relative', zIndex: 2 }}>
+        <div className="grow"><h1 className="cast h2">{exercise.name}</h1>{headline && <div className="small">{headline}</div>}</div>
         <IconBtn icon="x" label="Leave set" onClick={onCancel} />
       </div>
-      {hold ? <div className="wk-tap">{face}</div>
-        : <button type="button" className="wk-tap" onPointerDown={tapRep} onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); tapRep(); } }} aria-label={`Count one rep. ${n} of ${target}`}>{face}</button>}
-      <div className="row">
-        {hold ? (startAt === null
-          ? <Btn size="lg" block icon="play" onClick={() => { unlockAudio(); setNow(Date.now()); setStartAt(Date.now() + 3000); }}>Start timer</Btn>
-          : <Btn size="lg" block onClick={() => (lead ? setStartAt(null) : finish())}>{lead ? 'Cancel' : 'Stop'}</Btn>)
-          : <>
-            <Btn kind="soft" size="lg" aria-label="Take one rep off" disabled={n === 0} onClick={() => setN(n - 1)} icon="minus" />
-            <Btn size="lg" block kind={hit ? 'tier' : 'soft'} disabled={n === 0} onClick={() => finish()}>{hit ? 'Bank it' : 'Done'}</Btn>
-          </>}
+      {hold ? <div className="wk-tap" /> : (
+        <button type="button" className="wk-tap" onPointerDown={tapRep} onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); tapRep(); } }} aria-label={`Count one rep. ${n} of ${target}`}><span ref={plate} className="wk-spot" /></button>
+      )}
+      <div className="stack" style={{ position: 'relative', zIndex: 2, gap: 16 }}>
+        <div style={{ minHeight: 92, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', pointerEvents: 'none' }} aria-live="polite">
+          {ghost && <p className="h3">{value > ghost.score ? `You passed ${ghost.name}` : `${ghost.name} did ${ghost.score}`}</p>}
+          {!calm && !hold && tracker.combo >= 2 && n > 0 && <p key={tracker.combo} className="h3 bump" style={{ transformOrigin: '0 100%' }}>{tracker.combo} in a row</p>}
+          <p key={gold ? 'g' : hit ? 'h' : 'c'} className="cast h1 slidein">
+            {lead ? 'Get set' : gold ? 'Golden rep' : hit ? (hold ? 'Target. Hold longer?' : 'Target hit. 2 more?') : hold ? (startAt ? exercise.cues[0] : 'Get into position') : n === 0 ? 'Tap anywhere for each rep' : `${target - n} to go`}
+          </p>
+        </div>
+        <div className="row">
+          {hold ? (startAt === null
+            ? <Btn size="lg" block onClick={() => { unlockAudio(); setNow(Date.now()); setStartAt(Date.now() + 3000); }}>Start timer</Btn>
+            : <Btn size="lg" block onClick={() => (lead ? setStartAt(null) : finish())}>{lead ? 'Cancel' : 'Stop'}</Btn>)
+            : <>
+              <Btn kind="soft" size="lg" aria-label="Take one rep off" disabled={n === 0} onClick={() => setN(n - 1)} icon="minus" />
+              <Btn size="lg" block disabled={n === 0} onClick={() => finish()}>{hit ? 'Bank it' : 'Done'}</Btn>
+            </>}
+        </div>
       </div>
     </div>
   );

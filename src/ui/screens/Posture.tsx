@@ -3,7 +3,8 @@ import type { PoseFrame, PostureScan } from '../../types';
 import { EXERCISES } from '../../data/exercises';
 import { PoseCamera, createPostureScanner, type PoseStatus } from '../../vision';
 import { SIDE_IDX } from '../../vision/geometry';
-import { DemoFigure } from '../figure';
+import { Hero } from '../components/Hero';
+import { Behind, Mega, Still, useShot } from '../stage';
 import { Btn, Plate, Screen } from '../components/kit';
 import { Icon } from '../components/icons';
 import { sfx } from '../fx/sound';
@@ -28,9 +29,9 @@ function draw(c: HTMLCanvasElement, f: PoseFrame, mirror: boolean) {
     return [mirror ? W - x : x, (H - h) / 2 + f.lm[i].y * h] as const;
   });
   g.lineCap = g.lineJoin = 'round';
-  g.setLineDash([12, 14]); g.strokeStyle = '#9aa1a9'; g.lineWidth = 4;
+  g.setLineDash([12, 14]); g.strokeStyle = 'rgb(255 255 255 / .6)'; g.lineWidth = 4;
   g.beginPath(); g.moveTo(pts[2][0], pts[2][1]); g.lineTo(pts[2][0], pts[0][1] - 40); g.stroke();
-  g.setLineDash([]); g.strokeStyle = '#F3F1EA'; g.lineWidth = 10;
+  g.setLineDash([]); g.strokeStyle = '#fff'; g.lineWidth = 10;
   g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
   g.fillStyle = '#F5B700';
   for (const [x, y] of pts) { g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.fill(); }
@@ -80,19 +81,19 @@ export default function Posture() {
 
   const last = scans.at(-1), prev = scans.at(-2);
 
-  return (
-    <Screen title="Posture check" back={() => go({ name: 'body' })}>
-      <style>{`.po-view{position:relative;width:100%;aspect-ratio:3/4;max-height:64dvh;border-radius:var(--r);overflow:hidden;background:#111316}
+  useShot(on ? { pose: 'stand', hidden: true } : { pose: 'stand', yaw: 84, spin: true, rect: [0.03, 0.09, 0.97, 0.60] });
+
+  if (on) return (
+    <Screen full title="Posture check" back={() => setOn(false)}>
+      <style>{`.po-view{position:relative;margin:0 calc(var(--pad)*-1);aspect-ratio:3/4;max-height:66dvh;overflow:hidden;background:#0c0a09;color:#fff}
       .po-view video,.po-view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}`}</style>
 
-      {on ? (
-        <>
           <div className="po-view">
             <video ref={video} playsInline muted aria-label="Camera preview" style={{ transform: mirror ? 'scaleX(-1)' : undefined }} />
             <canvas ref={canvas} aria-hidden />
             {!failed && (status === 'running' || load < 1) && (
               <div style={{ position: 'absolute', right: 12, bottom: 12 }}>
-                <Plate value={status === 'running' ? progress : load} size={92} color={status === 'running' ? 'var(--green)' : 'var(--steel)'} label={status === 'running' ? 'Hold progress' : 'Loading'}>
+                <Plate value={status === 'running' ? progress : load} size={92} color="#fff" label={status === 'running' ? 'Hold progress' : 'Loading'}>
                   <span className="cast num" style={{ fontSize: 20 }}>{Math.round((status === 'running' ? progress : load) * 100)}</span>
                 </Plate>
               </div>
@@ -115,55 +116,43 @@ export default function Posture() {
             {!failed && <Btn kind="soft" icon="flip" onClick={() => { setMirror((m) => !m); void cam.current?.flip(); }}>Flip camera</Btn>}
             <Btn kind="bare" onClick={() => setOn(false)}>Stop</Btn>
           </div>
-        </>
-      ) : (
-        <>
-          {last ? <Result scan={last} prev={prev} onExercise={setExercise} /> : (
-            <ol className="stack" style={{ gap: 18 }}>
-              {['Lean your phone upright at about hip height.', 'Step back until it sees your head and hips.', 'Turn sideways, stand how you normally stand, and hold still.'].map((t, i) => (
-                <li key={t} className="row"><span className="cast num" style={{ fontSize: 40, width: 40, color: 'var(--steel)' }}>{i + 1}</span><span className="grow h3">{t}</span></li>
-              ))}
-            </ol>
-          )}
-          <Btn block size="lg" icon="camera" kind={last ? 'soft' : 'tier'} onClick={() => setOn(true)}>{last ? 'Scan again' : 'Start the scan'}</Btn>
-          <p className="small dim">A rough estimate from your phone camera. Good for watching your own trend. It is not a medical measurement. Pictures stay on your phone.</p>
-        </>
-      )}
-      <ExerciseSheet id={exercise} onClose={() => setExercise(null)} />
     </Screen>
+  );
+  return (
+    <>
+      <Hero title="Posture" back={() => go({ name: 'body' })} h={86}>
+        {last && <Behind><Mega top={0.115} h={0.40}>{last.score}</Mega></Behind>}
+        <section className="stack">
+          <h2 className="cast h1">{!last ? 'How do you really stand?' : last.headForward <= 8 ? 'Your head sits nicely over your shoulders' : `Your head sits ${Math.round(last.headForward)} degrees forward`}</h2>
+          <p>{last ? (!prev ? 'Your first scan. This is your mark.' : last.score > prev.score ? `Up ${last.score - prev.score} since ${shortDate(prev.t)}.` : last.score < prev.score ? `${prev.score - last.score} lower than ${shortDate(prev.t)}. Scans wobble, so watch the trend.` : `Same score as ${shortDate(prev.t)}.`)
+            : 'Lean your phone upright at hip height, step back, turn sideways and hold still.'}</p>
+          <Btn block size="lg" onClick={() => setOn(true)}>{last ? 'Scan again' : 'Start the scan'}</Btn>
+        </section>
+      </Hero>
+      <div className="after">
+        <Moves scan={last} onExercise={setExercise} />
+        <p className="small dim">A rough estimate from your phone camera. Good for watching your own trend. It is not a medical measurement. Pictures stay on your phone.</p>
+      </div>
+      <ExerciseSheet id={exercise} onClose={() => setExercise(null)} />
+    </>
   );
 }
 
-function Result({ scan, prev, onExercise }: { scan: PostureScan; prev?: PostureScan; onExercise: (id: string) => void }) {
-  const head = Math.round(scan.headForward), sh = Math.round(scan.shoulderForward);
-  const d = prev ? scan.score - prev.score : 0;
-  const anims = sh > 6 ? ['wallAngel', 'chinTuck'] : ['chinTuck', 'proneY'];
-  const help = anims.map((a) => EXERCISES.find((e) => e.anim === a)).filter((e) => !!e);
-  const color = scan.score >= 80 ? 'var(--green)' : scan.score >= 60 ? 'var(--yellow)' : 'var(--red)';
+function Moves({ scan, onExercise }: { scan?: PostureScan; onExercise: (id: string) => void }) {
+  const sh = Math.round(scan?.shoulderForward ?? 0);
+  const help = (sh > 6 ? ['wallAngel', 'chinTuck'] : ['chinTuck', 'proneY']).map((a) => EXERCISES.find((e) => e.anim === a)).filter((e) => !!e);
   return (
-    <>
-      <div className="row pop" style={{ gap: 18 }}>
-        <Plate value={scan.score / 100} size={132} color={color} label={`Posture score ${scan.score} out of 100`}><span className="cast num" style={{ fontSize: 34 }}>{scan.score}</span></Plate>
-        <div className="grow">
-          <p className="h3">{shortDate(scan.t)}</p>
-          <p className="small dim">{!prev ? 'Your first scan. This is your mark.' : d > 0 ? `Up ${d} since ${shortDate(prev.t)}. Nice work.` : d < 0 ? `${-d} lower than ${shortDate(prev.t)}. Scans wobble, so watch the trend.` : `Same score as ${shortDate(prev.t)}.`}</p>
-        </div>
-      </div>
-      <div className="stack">
-        <p className="cast h2">{head <= 8 ? 'Your head sits nicely over your shoulders' : `Your head sits ${head} degrees forward`}</p>
-        <p>{sh <= 4 ? 'Your shoulders are stacked over your hips.' : `Your shoulders sit ${sh} degrees ahead of your hips.`}</p>
-        {prev && <p className="small dim">Last time: head {Math.round(prev.headForward)} degrees, shoulders {Math.round(prev.shoulderForward)} degrees.</p>}
-      </div>
-      <div>
-        <h2 className="cast h2">Two moves that help</h2>
+    <section>
+      {scan && <p style={{ marginBottom: 20 }}>{sh <= 4 ? 'Your shoulders are stacked over your hips.' : `Your shoulders sit ${sh} degrees ahead of your hips.`}</p>}
+      <h2 className="cast h2">Two moves that help</h2>
+      <div className="lines">
         {help.map((e) => (
-          <button key={e.id} type="button" className="row" style={{ width: '100%', minHeight: 92, borderBottom: '1px solid var(--line)' }} onClick={() => { sfx('tap'); onExercise(e.id); }}>
-            <DemoFigure anim={e.anim} size={76} />
-            <span className="grow"><span className="h3" style={{ display: 'block' }}>{e.name}</span><span className="small dim">{e.why}</span></span>
-            <Icon name="next" size={18} />
+          <button key={e.id} type="button" className="item" onClick={() => { sfx('tap'); onExercise(e.id); }}>
+            <Still shot={{ pose: e.anim, still: 0.5, muscles: e.muscles }} w={92} />
+            <span className="grow"><span className="cast h2" style={{ display: 'block' }}>{e.name}</span><span className="small">{e.why}</span></span>
           </button>
         ))}
       </div>
-    </>
+    </section>
   );
 }

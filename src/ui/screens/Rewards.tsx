@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { TIERS } from '../../data/exercises';
 import { useApp, type RewardReel } from '../../store/store';
 import { Btn, plural } from '../components/kit';
 import { sfx } from '../fx/sound';
 import { buzz } from '../fx/haptics';
-import { Big, DareResult, Hook, Stats, Streak, Work, amount, exName, moments, pick } from './rewards/Beats';
-import { CHEST_CSS, Chest } from './rewards/Chest';
-import { REWARD_CSS } from './rewards/css';
+import { Big, DareResult, Hook, Streak, Work, amount, exName, moments, pick } from './rewards/Beats';
+import { Chest } from './rewards/Chest';
 
 type Beat = { key: string; node: ReactNode; wait?: boolean };
 
@@ -20,7 +20,7 @@ function Reel({ reel }: { reel: RewardReel }) {
   const go = useApp((s) => s.go);
   const profile = useApp((s) => s.profile);
   const calm = useApp((s) => s.settings.calm);
-  // Decided once, so the chest beat stays on screen after its last box is opened.
+  // Decided once, so the box stays on screen after the last one is opened.
   const [hasChest] = useState(() => useApp.getState().game.chests.length > 0);
   const [i, setI] = useState(0);
 
@@ -28,7 +28,7 @@ function Reel({ reel }: { reel: RewardReel }) {
     const list: Beat[] = [];
     if (reel.dare) list.push({ key: 'dare', node: <DareResult dare={reel.dare} reel={reel} /> });
     list.push({ key: 'work', node: <Work reel={reel} /> });
-    if (profile) list.push({ key: 'streak', node: <Streak reel={reel} profile={profile} /> });
+    if (profile) list.push({ key: 'streak', node: <Streak reel={reel} /> });
     moments(reel).forEach((m, n) => list.push({ key: `big${n}`, node: <Big m={m} /> }));
     if (hasChest) list.push({ key: 'chest', node: <Chest />, wait: true });
     list.push({ key: 'hook', node: <Hook />, wait: true });
@@ -41,41 +41,38 @@ function Reel({ reel }: { reel: RewardReel }) {
 
   useEffect(() => {
     if (calm || beat.wait || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const t = setTimeout(next, 2900);
+    const t = setTimeout(next, 4200);
     return () => clearTimeout(t);
   }, [i, calm, beat.wait, next]);
-  useEffect(() => { window.scrollTo(0, 0); }, [i]);
 
   const canDare = pick(reel, 'record').length > 0 || !!reel.session?.sets.some((s) => s.source === 'camera' && s.done > 0);
   const done = () => go({ name: 'home' });
   const actions = (
-    <>
+    <div className="stack" style={{ gap: 6 }}>
       <Btn size="lg" block onClick={done}>Done</Btn>
-      {canDare && <Btn kind="soft" block icon="share" onClick={() => go({ name: 'dare' })}>Dare a friend</Btn>}
-    </>
+      {canDare && <Btn kind="bare" block onClick={() => go({ name: 'dare' })}>Dare a friend</Btn>}
+    </div>
   );
 
   if (calm) return (
-    <main className="screen full rw">
-      <style>{REWARD_CSS}</style>
+    <main className="screen full">
       <Work reel={reel} calm />
       <CalmList reel={reel} />
-      <Hook />
-      <div className="rw-foot">{actions}</div>
+      <Hook calm />
+      <div style={{ marginTop: 'auto' }}>{actions}</div>
     </main>
   );
 
   return (
-    <main className="screen full rw" onClick={(e) => { if (!last && !(e.target as HTMLElement).closest('button, a, .rw-chest')) next(); }}>
-      <style>{REWARD_CSS + CHEST_CSS}</style>
-      <header className="rw-top">
-        <div className="rw-ticks" aria-label={`Step ${i + 1} of ${beats.length}`} role="img">
-          {beats.map((b, n) => <i key={b.key} className={n <= i ? 'on' : ''} />)}
+    <main className="poster full" onClick={(e) => { if (!last && beat.key !== 'chest' && !(e.target as HTMLElement).closest('button, a')) next(); }}>
+      <header className="row" style={{ minHeight: 48 }}>
+        <div className="grow" style={{ display: 'flex', gap: 5 }} aria-label={`Step ${i + 1} of ${beats.length}`} role="img">
+          {beats.map((b, n) => <i key={b.key} style={{ flex: 1, height: 5, borderRadius: 5, background: 'var(--ink)', opacity: n <= i ? 1 : 0.22 }} />)}
         </div>
-        <Btn kind="bare" onClick={() => (last ? done() : setI(beats.length - 1))}>Skip</Btn>
+        <Btn kind="bare" style={{ marginRight: -14 }} onClick={() => (last ? done() : setI(beats.length - 1))}>Skip</Btn>
       </header>
-      <section key={beat.key} className="rw-beat slidein">{beat.node}</section>
-      <div className="rw-foot">
+      <section key={beat.key} className="stack grow" style={{ minHeight: 0, gap: 0 }}>{beat.node}</section>
+      <div style={{ paddingTop: 20 }}>
         {last ? actions : beat.key === 'chest'
           ? <Btn kind="bare" block onClick={next}>Keep going</Btn>
           : <Btn size="lg" block silent onClick={next}>Next</Btn>}
@@ -90,7 +87,7 @@ function CalmList({ reel }: { reel: RewardReel }) {
     ...(days ? [`${plural(days, 'day')} in a row. Rest days count as part of the plan.`] : []),
     ...moments(reel).flatMap((m) =>
       m.kind === 'level' ? [`You reached level ${m.level}.`]
-        : m.kind === 'tier' ? [`A new plate colour: ${m.tier}.`]
+        : m.kind === 'tier' ? [`A new material: ${TIERS.find((t) => t.tier === m.tier)!.label.toLowerCase()}.`]
         : m.kind === 'unlock' ? m.ids.map((id) => `New move: ${exName(id)}.`)
         : m.kind === 'record' ? m.list.map((r) => `Best yet on ${exName(r.exerciseId)}: ${amount(r.exerciseId, r.value)}.`)
         : m.lines.map((l) => `${l.title}. ${l.detail}.`)),
