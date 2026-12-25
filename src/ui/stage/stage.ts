@@ -248,7 +248,7 @@ export class Stage {
       this.set.traverse((o) => { if (o instanceof T.Mesh) { o.geometry.dispose(); } }); this.scene.remove(this.set); this.shot = shot; this.set = this.props(shot.pose); this.scene.add(this.set);
     }
     if (shot.beat !== this.shot.beat || shot.pose !== this.beatPose) { this.beatAt = shot.beat ? this.clock : -99; this.beatPose = shot.pose; }
-    this.shot = shot; this.musTo = this.mask(shot.muscles); this.canvas.style.visibility = shot.hidden ? 'hidden' : 'visible'; this.aim(shot, false); this.kick();
+    this.shot = shot; this.musTo = this.mask(shot.muscles); this.canvas.style.visibility = shot.hidden ? 'hidden' : 'visible'; this.aim(shot, this.seen < 6); this.kick();
   }
   private mask(m: Shot['muscles']) { const a = new Array(16).fill(0); for (const k in m) { const i = MUSCLE_ID[k as Muscle]; if (i) a[i] = m[k as Muscle] ?? 0; } return a; }
 
@@ -309,7 +309,9 @@ export class Stage {
     this.prev = now; this.clock += dt; this.phase += dt * (this.shot.speed ?? 1); if (this.body) this.body.visible = this.shot.pose !== 'block'; if (this.shot.pose === 'block') this.crack(dt);
     if (raw < 0.2 && this.slow < 2) { this.heavy = raw > 0.03 ? this.heavy + 1 : Math.max(0, this.heavy - 1); if (this.heavy > 45) { this.slow++; this.heavy = 0; this.resize(this.W, this.H); if (this.slow === 2) this.key.shadow.mapSize.set(768, 768); } }
     if (this.jobs.length) this.still(this.jobs.shift()!);
-    const e = 1 - Math.exp(-dt * 5.2), c = this.c; for (const k in c) { const q = k as keyof typeof c; c[q] += (this.to[q] - c[q]) * e; }
+    if (this.body && this.seen < 6) this.seen++;
+    /* the camera keeps real time, so a slow phone gets there just as soon */
+    const e = 1 - Math.exp(-Math.min(raw, 0.4) * 5.2), c = this.c; for (const k in c) { const q = k as keyof typeof c; c[q] += (this.to[q] - c[q]) * e; }
     this.tilt.x += (this.tilt.tx - this.tilt.x) * e; this.tilt.y += (this.tilt.ty - this.tilt.y) * e;
     if (!this.dragging) { this.spinYaw += this.spinV * dt; this.spinV *= Math.exp(-dt * 2.2); if (!this.shot.spin) this.spinYaw *= Math.exp(-dt * 4); }
     for (let i = 1; i < 16; i++) this.musNow[i] += (this.musTo[i] - this.musNow[i]) * e;
@@ -317,7 +319,7 @@ export class Stage {
     if (this.wipeT < 1) { this.wipeT = Math.min(1, this.wipeT + dt / 1.9); this.u.uWipe!.value = this.wipeT; }
     this.last = this.at(); this.write(this.last); this.place(c, this.W, this.H); this.gl.render(this.scene, this.cam); this.onFrame?.();
   };
-  private heavy = 0;
+  private heavy = 0; private seen = 0;
   private start() { this.prev = performance.now(); cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this.tick); document.addEventListener('visibilitychange', this.vis); }
   private vis = () => { cancelAnimationFrame(this.raf); if (!document.hidden) { this.prev = performance.now(); this.raf = requestAnimationFrame(this.tick); } };
   private kick() { /* the loop always runs while visible */ }

@@ -7,6 +7,7 @@ import type { Energy, Quest, SessionStep } from '../../types';
 import { PATTERNS } from '../../types';
 import { Btn, Chip, Segmented, Sheet, Sleeve, Slider, Toggle, plural, toast } from '../components/kit';
 import { Behind, Mega, Pad, Still, useShot, type Shot } from '../stage';
+import { useRoom } from './workout/room';
 import { burst } from '../fx/particles';
 import { sfx } from '../fx/sound';
 import { buzz } from '../fx/haptics';
@@ -57,7 +58,8 @@ export default function Home() {
   useEffect(() => { if (!poke) return; const t = setTimeout(() => setPoke(null), 2400); return () => clearTimeout(t); }, [poke]);
   const showing = active || poke ? undefined : work[beat];
   const ex = showing && EX[showing.step.exerciseId];
-  useShot({ pose: poke?.pose ?? ex?.anim ?? (rest ? 'rest' : trained ? 'proud' : 'stand'), rect: [0.03, 0.085, 0.97, 1 - (innerHeight < 700 ? 350 : 398) / innerHeight], muscles: ex?.muscles, spin: true, yaw: poke?.pose === 'discus' ? 60 : rest && !ex ? 48 : undefined });
+  const [words, floor] = useRoom<HTMLElement>(ex?.id, !!active, trained);
+  useShot({ pose: poke?.pose ?? ex?.anim ?? (rest ? 'rest' : trained ? 'proud' : 'stand'), rect: [0.03, 0.085, 0.97, Math.max(0.34, floor - 0.012)], muscles: ex?.muscles, spin: true, yaw: poke?.pose === 'discus' ? 60 : rest && !ex ? 48 : undefined });
 
   const scrub = (minutes: number) => { setPrefs({ minutes }); setPoke(null); };
   return (
@@ -78,7 +80,7 @@ export default function Home() {
 
         <Pad onTap={() => { const n = (poke?.n ?? Math.floor(Math.random() * 5)) + 1; sfx('clank', n % 6); buzz('medium'); setPoke({ pose: POKES[n % POKES.length]!, n }); }} />
 
-        <section style={{ position: 'relative' }}>
+        <section ref={words} style={{ position: 'relative' }}>
           {incoming && !active && (
             <Btn block className="pop-c" style={{ marginBottom: 14, whiteSpace: 'normal' }} onClick={() => go({ name: 'dare' })}>{incoming.from} did {incoming.score} {EX[incoming.exerciseId]?.name.toLowerCase()}{EX[incoming.exerciseId]?.mode === 'hold' ? ' seconds' : 's'}. Your turn</Btn>
           )}

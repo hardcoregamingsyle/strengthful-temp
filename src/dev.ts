@@ -3,7 +3,7 @@ import * as engine from './engine';
 import * as game from './game';
 import { EX } from './data/exercises';
 import { useApp, abilities, uid, type Route } from './store/store';
-import type { Assessment, Equipment, Pattern, Profile, SessionLog, SetLog } from './types';
+import type { Assessment, Equipment, Pattern, Profile, SessionLog, SetLog, Tier } from './types';
 import { PATTERNS } from './types';
 
 const DAY = 86400000;
@@ -71,7 +71,9 @@ export async function applyDevRoute() {
   if (dev === 'rewards') {
     const plan = s.makePlan()!; s.startSession(plan);
     for (const st of plan.steps) s.recordSet({ id: uid(), t: Date.now(), exerciseId: st.exerciseId, block: st.block, target: st.target, done: st.target + 2, unit: st.unit, form: 90, cleanReps: st.unit === 'reps' ? st.target : null, effort: 1, source: 'camera', predictedMax: st.predictedMax, features: st.features }, { xp: 22, combo: 12, bestCombo: 12, golden: 1 });
-    s.endSession(); return;
+    s.endSession();
+    if (q.get('up')) useApp.setState((x) => ({ reel: x.reel && { ...x.reel, events: [...x.reel.events, { type: 'tierUp' as const, pattern: 'push' as const, tier: q.get('up') as Tier }] } }));
+    return;
   }
   s.go({ name: dev } as Route);
   void PATTERNS;
