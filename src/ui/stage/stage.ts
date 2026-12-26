@@ -109,9 +109,11 @@ export class Stage {
   private jobs: { shot: Shot; tier: Tier; w: number; h: number; done: (c: HTMLCanvasElement) => void }[] = [];
   private phase = 0; private kitC: string | null = null; private inkC: string | null = null; private bits: { m: T.Mesh; o: V3; v: V3; r: V3 }[] = [];
   carve = 1; posture = 1; ready: Promise<void>; onFrame: (() => void) | null = null;
+  /* scrolled out of sight nothing holds the loop back: it would draw flat out, and a slow phone then freezes while it catches up */
+  private away = false; private sight = new IntersectionObserver((es) => { this.away = !es.at(-1)!.isIntersecting; });
 
   constructor(canvas: HTMLCanvasElement) {
-    this.canvas = canvas;
+    this.canvas = canvas; this.sight.observe(canvas);
     this.gl = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
     this.gl.setClearColor(0, 0); this.gl.toneMapping = T.NeutralToneMapping; this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = T.PCFShadowMap;
     this.pmrem = new T.PMREMGenerator(this.gl);
@@ -306,7 +308,7 @@ export class Stage {
   private tick = (now: number) => {
     this.raf = requestAnimationFrame(this.tick);
     const raw = (now - this.prev) / 1000, dt = Math.min(raw, 0.05); 
-    if (this.shot.hidden && !this.jobs.length) { this.prev = now; return; }
+    if ((this.shot.hidden || this.away) && !this.jobs.length) { this.prev = now; return; }
     this.prev = now; this.clock += dt; this.phase += dt * (this.shot.speed ?? 1); if (this.body) this.body.visible = this.shot.pose !== 'block'; if (this.shot.pose === 'block') this.crack(dt);
     if (raw < 0.2 && this.slow < 2) { this.heavy = raw > 0.03 ? this.heavy + 1 : Math.max(0, this.heavy - 1); if (this.heavy > 45) { this.slow++; this.heavy = 0; this.resize(this.W, this.H); if (this.slow === 2) this.key.shadow.mapSize.set(768, 768); } }
     if (this.jobs.length) this.still(this.jobs.shift()!);
@@ -346,5 +348,5 @@ export class Stage {
   drag(dx: number, dt: number) { this.dragging = true; const v = -dx * 0.55; this.spinYaw += v; this.spinV = dt > 0 ? v / dt : 0; }
   release() { this.dragging = false; this.spinV = Math.max(-420, Math.min(420, this.spinV)); }
   lean(x: number, y: number) { this.tilt.tx = x; this.tilt.ty = y; }
-  dispose() { cancelAnimationFrame(this.raf); document.removeEventListener('visibilitychange', this.vis); this.gl.dispose(); }
+  dispose() { cancelAnimationFrame(this.raf); this.sight.disconnect(); document.removeEventListener('visibilitychange', this.vis); this.gl.dispose(); }
 }

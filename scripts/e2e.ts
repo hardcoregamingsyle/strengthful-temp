@@ -1,6 +1,7 @@
 /** Full walk through the built app with a real browser and the Firebase sign-in emulator. */
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { EX } from '../src/data/exercises';
 
 const BASE = process.env.BASE ?? 'http://127.0.0.1:4173';
 mkdirSync('shots', { recursive: true });
@@ -105,8 +106,10 @@ async function assess(p: Page) {
   check(await store(p, 's.assessed'), 'the muscle check is finished');
 }
 
+/* the lesson, worked through as a person would: read what is on the screen and press that */
 async function train(p: Page) {
-  for (let i = 0; i < 160; i++) {
+  const until = Date.now() + 5 * 60_000;
+  for (let i = 0; Date.now() < until; i++) {
     const route = await store(p, 's.route.name');
     if (route !== 'workout') return i;
     const click = async (r: RegExp) => { const x = btn(p, r).first(); if (await x.isVisible().catch(() => false)) { await x.click().catch(() => {}); return true; } return false; };
@@ -114,12 +117,13 @@ async function train(p: Page) {
     if (await p.getByText('Just right').isVisible().catch(() => false)) { await p.getByText('Just right').click().catch(() => {}); await p.waitForTimeout(250); continue; }
     const self = p.getByRole('radio', { name: 'Count myself' });
     if (await self.isVisible().catch(() => false)) await self.click().catch(() => {});
-    if (await click(/^(Start set|Start second side)$/)) { await p.waitForTimeout(200); continue; }
-    if (await click(/^(Start timer|Start hold)$/)) { await p.waitForTimeout(250); continue; }
+    if (await click(/^(Start set|Start second side|Open timer)$/)) { await p.waitForTimeout(200); continue; }
+    if (await click(/^Start timer$/)) { await p.waitForTimeout(250); continue; }
     if (await click(/^Bank it$/)) { await p.waitForTimeout(200); continue; }
-    const stop = btn(p, /^Stop$/).first();
-    if (await stop.isVisible().catch(() => false)) { await p.waitForTimeout(1300); await stop.click().catch(() => {}); continue; }
-    if (await btn(p, 'Take one rep off').isVisible().catch(() => false)) { for (let k = 0; k < 4; k++) { await p.mouse.click(195, 330); await p.waitForTimeout(60); } if (i % 9 === 8) await click(/^Done$/); continue; }
+    // reps: the whole screen is the counter, one tap a rep. Taps closer than 400 ms are dropped, as two reps cannot be that close
+    if (await click(/^Count one rep/)) { await p.waitForTimeout(600); continue; }
+    // holds: stay until the screen says the target is reached, then end it
+    if (await p.getByText(/^(Target\. |Time is up$|\d+ extra$)/).isVisible().catch(() => false) && await click(/^(Stop|Done)$/)) { await p.waitForTimeout(200); continue; }
     await p.waitForTimeout(350);
   }
   return -1;
@@ -153,6 +157,10 @@ await btn(p, 'Start').click(); await p.waitForTimeout(500); await shot(p, 'worko
 const loops = await train(p); await shot(p, 'after-training');
 check(loops >= 0, `a full session can be finished (${loops} steps of the robot)`);
 check((await store(p, 's.sessions.length')) === 1, 'the session is saved');
+const sets = await store(p, 's.sessions[0]?.sets ?? []') as { exerciseId: string; done: number; target: number }[];
+check(sets.length > 0 && sets.every((x) => x.done >= x.target), 'every set was counted up to its target');
+/* everything here is self-counted, which keeps the day only with a move no camera can check: the chin tucks for the stiff neck */
+check(sets.some((x) => x.done > 0 && !EX[x.exerciseId]?.camera), 'the lesson held a move with no camera');
 for (let i = 0; i < 40 && (await store(p, 's.route.name')) === 'rewards'; i++) {
   for (const r of [/^(Hit it|Break it open)$/, /^Next$/, /^Next box/, /^Keep going$/, /^Done$/]) { const x = btn(p, r).first(); if (await x.isVisible().catch(() => false)) { await x.click().catch(() => {}); break; } }
   await p.waitForTimeout(450); if (i === 6) await shot(p, 'rewards');

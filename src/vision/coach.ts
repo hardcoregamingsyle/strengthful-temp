@@ -51,6 +51,9 @@ export function createCoach(ex: Exercise, target?: number | null): FormCoach {
   // push, pull and bridge moves must come nearly all the way back, or pumping at one end would count
   // a scap pull is tiny, so it has to come back further still
   const home = det === 'hang' ? 0.2 : ['pushup', 'pike', 'dip', 'row', 'pullup', 'bridge'].includes(det) ? 0.35 : 0.45;
+  // the most movement a jumpy picture can be asked to show. A calf raise is a few centimetres, so noise alone can fill
+  // most of its range: it gets no limit
+  const most = det === 'calf' ? Infinity : 0.75;
   // a safety net: however jumpy the picture is, a set with no new rep for this long is over
   const longest = Math.max(15000, ex.secPerRep * 5000);
   // a negative pull-up means climbing back up between reps, so its pauses are allowed to be longer
@@ -98,8 +101,10 @@ export function createCoach(ex: Exercise, target?: number | null): FormCoach {
     if (r.drift > (det === 'dip' ? 0.25 : 0.55)) return;
     // seen from the side the torso keeps its length, unless it was the distance that changed
     if (!front && r.scaled > 0.25) return;
-    // a still body on a jumpy picture looks like little reps: on such a picture the smoothed move must be clearly real
-    if (r.hi - r.lo < (shake < 0.045 ? 0.2 : 0.4 + 1.5 * shake)) return;
+    // a still body on a jumpy picture looks like little reps: on such a picture the smoothed move must be clearly real.
+    // Usually three quarters of the range is proof enough: at a few pictures a second an honest rep bends so sharply that
+    // it reads as jumpy itself, and the very top and bottom of a quick one fall between two pictures
+    if (r.hi - r.lo < (shake < 0.045 ? 0.2 : Math.min(most, 0.4 + 1.5 * shake))) return;
     const rom = clamp(r.peak);
     const align = [...r.faults].filter(([, n]) => n / r.frames > 0.25).map(([m]) => m);
     const locked = !spec.lockout || r.low <= 0.14;

@@ -1,4 +1,5 @@
 /** Honest reps must count and cheap ones must not, on movement taken from the app's own demo figure. */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EX, EXERCISES } from '../src/data/exercises';
 import { poseAt } from '../src/ui/figure/anims';
@@ -530,6 +531,77 @@ describe('honest sets are not refused', () => {
     expect(r.overAt).toBeNull();
     expect(r.sum.done).toBeGreaterThanOrEqual(18);
   });
+});
+
+/* ------------------------------------------------------------------ a slow machine: only a few pictures a second */
+
+/** Landmarks the pose model really gave. `go` is the picture at which the count-in ended and the coach started afresh */
+function recording(name: string) {
+  const r = JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8')) as { aspect: number; go: number; points: number[]; frames: number[][] };
+  const frames = r.frames.map(([t, ...v]): PoseFrame => {
+    const lm: Landmark[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, v: 0 }));
+    r.points.forEach((p, i) => { lm[p] = { x: v[3 * i]!, y: v[3 * i + 1]!, z: 0, v: v[3 * i + 2]! }; });
+    return { t: 1000 + t!, lm, aspect: r.aspect };
+  });
+  return { frames, go: r.go };
+}
+/** like `play`, but on the clip's own clock, so a slow camera really is slow */
+function atOwnPace(id: string, frames: PoseFrame[]) {
+  const coach = createCoach(EX[id]!);
+  for (const f of frames) coach.update(f);
+  return coach.summary().done;
+}
+
+describe('a slow machine', () => {
+  it('counts all five dips of a real run that managed about 3 pictures a second', () => {
+    const { frames, go } = recording('dip-3fps'), coach = createCoach(EX.dip!);
+    frames.forEach((f, i) => { if (i === go) coach.reset(); coach.update(f); });
+    expect(coach.summary().done).toBe(5);
+  });
+  it.each([3, 4, 5, 8])('full honest reps all count at %s pictures a second', (fps) => {
+    const wrong: string[] = [];
+    for (const id of ['squat', 'pushup', 'dip', 'split-squat', 'pullup', 'row-table', 'hinge', 'bridge']) for (const repMs of [2600, 4000]) {
+      const n = atOwnPace(id, clip(id, { reps: 5, repMs, fps, noise: 0.003 }));
+      if (n !== 5) wrong.push(`${id} ${repMs}: ${n}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+  // part moves that count nothing on a fast camera: a slow one must not start counting them
+  it.each([
+    ['squat', 4, 0.35, 1600, 0.006],
+    ['squat', 5, 0.42, 1200, 0.003],
+    ['sit-to-stand', 4, 0.42, 1600, 0.003],
+    ['cossack', 8, 0.42, 1200, 0.006],
+    ['cossack', 10, 0.42, 1200, 0.006],
+  ] as const)('%s: small bounces count nothing at %s pictures a second either', (id, fps, depth, period, jitter) => {
+    const pose = synth(id), g = noise(9);
+    const frames = Array.from({ length: 20 * fps }, (_, i): PoseFrame => {
+      const ms = (i * 1000) / fps, p = ms < 1000 ? 0 : (depth * (1 - Math.cos((2 * Math.PI * (ms - 1000)) / period))) / 2;
+      return { t: 1000 + ms, aspect: ASPECT, lm: pose(p).map((l) => ({ ...l, x: l.x + g() * jitter, y: l.y + g() * jitter })) };
+    });
+    expect(atOwnPace(id, frames)).toBe(0);
+  });
+  it('a very jumpy picture of a still body is not a calf raise on a slow camera', () => {
+    const fr = clip('calf-raise', { reps: 1, repMs: 4000 });
+    let n = 0;
+    for (const fps of [3, 4, 5, 8]) for (const at of [0, 1, 2, 3]) for (const seed of [11, 12, 13, 14, 15]) {
+      const g = noise(seed), f = fr[Math.round(at * FPS)]!;
+      n += atOwnPace('calf-raise', Array.from({ length: 20 * fps }, (_, i) => ({ ...f, t: 1000 + (i * 1000) / fps, lm: f.lm.map((l) => ({ ...l, x: l.x + g() * 0.012, y: l.y + g() * 0.012 })) })));
+    }
+    expect(n).toBe(0);
+  });
+  it.each([0, 0.003, 0.006])('a still body counts nothing at a few pictures a second either, jitter %s', (jitter) => {
+    const wrong: string[] = [];
+    for (const fps of [3, 5, 10]) for (const id of REP_IDS) {
+      const fr = clip(id, { reps: 1, repMs: 4000 });
+      for (const at of [0, 2, 3]) {
+        const g = noise(3), f = fr[Math.round(at * FPS)]!;
+        const n = atOwnPace(id, Array.from({ length: 12 * fps }, (_, i) => ({ ...f, t: 1000 + (i * 1000) / fps, lm: f.lm.map((l) => ({ ...l, x: l.x + g() * jitter, y: l.y + g() * jitter })) })));
+        if (n) wrong.push(`${id} ${fps}fps ${at}s: ${n}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 60000);
 });
 
 /* ------------------------------------------------------------------ head lifts: a few centimetres, so easy to fake */

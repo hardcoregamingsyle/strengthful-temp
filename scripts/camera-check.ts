@@ -5,6 +5,7 @@
  * A head lift (neck-lift, use 8 seconds a rep) gets one loop more: the coach asks for a practice lift first.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import { EX } from '../src/data/exercises';
 import { poseAt } from '../src/ui/figure/anims';
@@ -13,6 +14,8 @@ import { parts, viewBoxOf } from '../src/ui/figure/draw';
 const [base, out, id = 'pushup', repsArg = '5', secArg = '2.6'] = process.argv.slice(2);
 const e = EX[id], reps = +repsArg, sec = +secArg, FPS = 30; // Chrome plays an .mjpeg camera file at 30 frames a second, so anything else changes the speed of the reps
 mkdirSync(out, { recursive: true });
+// Chrome does not look for its webcam file in our folder, so it needs the whole path
+const folder = resolve(out);
 const css: Record<string, string> = { '--fig-skin': '#c68d66', '--fig-skin-far': '#a87450', '--fig-kit': '#c9373d', '--fig-kit-far': '#a52b31', '--fig-short': '#2c3340', '--fig-shoe': '#e9e7e0', '--fig-prop': '#7b7f86', '--fig-hair': '#2a1c14' };
 const box = viewBoxOf(e.anim);
 const pad = 0.3, w = Math.max(box.w + pad * 2, (box.h + pad * 2) * 4 / 3), h = w * 3 / 4;
@@ -34,7 +37,7 @@ await b0.close();
 const still = Array.from({ length: FPS * LEAD }, () => one[0]);
 const loops = reps + (e.camera?.detector === 'necklift' ? 1 : 0);
 const film = Buffer.concat([...still, ...Array.from({ length: loops }, () => one).flat(), ...Array.from({ length: FPS * 30 }, () => one[0])]);
-const file = `${out}/${id}.mjpeg`; writeFileSync(file, film);
+const file = `${folder}/${id}.mjpeg`; writeFileSync(file, film);
 
 const b = await chromium.launch({ channel: 'chrome', args: [...args, `--use-file-for-fake-video-capture=${file}`] });
 const page = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
